@@ -15,8 +15,8 @@
  *      loopback yang boleh menulis (403 dari remote); header rusak = 401.
  *   3. **Pemeriksaan boot** — bind non-loopback tanpa kredensial MENOLAK
  *      start; loopback tanpa kredensial boleh tapi dengan peringatan.
- *   4. **Allowlist CORS** — daftar default (port UI dev + `null` untuk shell
- *      Electron file://), origin asing ditolak, dan `RPC_CORS_ORIGINS`
+ *   4. **Allowlist CORS** — daftar default (port UI dev + `null` untuk popup
+ *      ekstensi / file://), origin asing ditolak, dan `RPC_CORS_ORIGINS`
  *      dihormati apa adanya.
  *
  * Seluruhnya murni: tanpa server, tanpa port, tanpa LevelDB — aman dijalankan
@@ -339,9 +339,9 @@ console.log('GROUP 5 — allowlist CORS:')
 const defaults = parseCorsOrigins(undefined)
 const EXPECTED_DEFAULTS = [
 	'http://localhost:5173',
-	'http://localhost:5174',
+	'http://localhost:5184',
 	'http://127.0.0.1:5173',
-	'http://127.0.0.1:5174',
+	'http://127.0.0.1:5184',
 	'null',
 ]
 ok(
@@ -357,7 +357,7 @@ ok(
 	),
 )
 ok(
-	'"null" (Electron file://) cocok dengan default',
+	'"null" (popup ekstensi / file://) cocok dengan default',
 	isOriginAllowed('null', defaults) === true,
 )
 ok(

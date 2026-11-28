@@ -1,8 +1,8 @@
-# wallet-new/
+# wallet/
 
-An MV3 popup wallet for NexChain, rebuilt from `docs/WALLET_DATA_CONTRACT.md`.
-The package is standalone with its own `bun.lock`. `wallet/` remains as an
-archive and is not used as a UI reference.
+An MV3 popup wallet for NexChain, built from `docs/WALLET_DATA_CONTRACT.md`.
+The package is standalone with its own `bun.lock`. It is the only wallet UI;
+the older multi-shell wallet has been removed.
 
 ## Principles
 
@@ -40,7 +40,7 @@ params, and headers.
 
 1. `bun run build`
 2. Open `chrome://extensions` and enable Developer mode.
-3. Choose Load unpacked and select `wallet-new/dist`.
+3. Choose Load unpacked and select `wallet/dist`.
 4. Click the extension icon. For a node outside localhost, set the RPC URL in
    Settings. Chromium asks for the origin permission when you press Save.
 

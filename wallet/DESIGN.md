@@ -1,7 +1,7 @@
-# wallet-new design source
+# wallet design source
 
 An NXC wallet popup with the calm, rounded feel of Phantom and its own
-identity. `wallet/` is not a reference and is not copied.
+identity. The UI is built here, not copied from an older wallet.
 
 ## Dial
 

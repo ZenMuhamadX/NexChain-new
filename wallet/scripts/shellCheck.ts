@@ -1,6 +1,6 @@
 /**
- * wallet-new MV3 artifact gate. Run after `bun run build`.
- * Run: bun run check:shell (from wallet-new/).
+ * wallet MV3 artifact gate. Run after `bun run build`.
+ * Run: bun run check:shell (from wallet/).
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'

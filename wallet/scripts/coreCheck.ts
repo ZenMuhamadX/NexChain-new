@@ -1,7 +1,7 @@
 /**
- * wallet-new core gate: offline, no LevelDB and no node.
+ * wallet core gate: offline, no LevelDB and no node.
  * Proves the data contract before the extension shell is built.
- * Run: bun run check (from wallet-new/) or bun wallet-new/scripts/coreCheck.ts
+ * Run: bun run check (from wallet/) or bun wallet/scripts/coreCheck.ts
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'

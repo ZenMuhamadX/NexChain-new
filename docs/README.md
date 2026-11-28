@@ -18,11 +18,11 @@ arsitektur _"inti terpisah + miner independen + frontend terpisah"_:
 - **Frontend (`explorer/`, `wallet/`)** — paket Vite/React
   independen yang mengonsumsi modul inti lewat _alias_ (tidak menduplikasi
   logika kripto/transaksi).
-- **`wallet/`** — dompet, **khusus desktop**. Satu direktori berisi satu
-  sumber kode (`src/`) dan beberapa _shell_ (`shells/dev`, `shells/desktop`)
-  yang menyuntikkan backend penyimpanan, URL RPC, dan kelas perangkat. Lihat
+- **`wallet/`** — dompet **MV3 popup** (React + Vite). Satu paket tanpa shell
+  desktop/PWA; vault memakai `createIdbKV()` dari `src/client/wallet/`, URL RPC
+  dan explorer disimpan di `localStorage` ekstensi. Lihat
   [`wallet/README.md`](../wallet/README.md) dan bagian `wallet/` di
-  `AGENTS.md`. Ekstensi browser sudah dipensiunkan (`wallet-ext/` dihapus).
+  `AGENTS.md`. Ekstensi lama `wallet-ext/` sudah dihapus.
 
 > **Tidak ada jaringan P2P.** Antarmuka jaringan yang diimplementasikan adalah
 > HTTP JSON-RPC plus miner eksternal. Node tidak pernah menghitung PoW sendiri.
@@ -67,7 +67,7 @@ bun run node:start
 bun run miner:rs -- --address NxC...
 ```
 
-Frontend: `bun run wallet:dev` (port 5174) dan `bun run explorer:dev` (port 5173).
+Frontend: `bun run wallet:dev` (port 5184) dan `bun run explorer:dev` (port 5173).
 
 ## Konvensi impor
 
@@ -80,19 +80,17 @@ import { hashWithNonce } from 'src/core/consensus/Pow'
 ```
 
 Ini diselesaikan lewat `paths` di `tsconfig.json` root (`"*": ["./*"]`) dan
-melalui `ROOT_MODULES` di `wallet/vite.config.ts`. Bila menambah modul baru
-di bawah `src/`, langsung bisa diimpor secara bare — tidak perlu mengubah path.
+alias `src/*` di `wallet/vite.config.ts` + `wallet/tsconfig.json`. Bila
+menambah modul baru di bawah `src/`, langsung bisa diimpor secara bare —
+tidak perlu mengubah path.
 
-## Catatan `wallet/` — satu sumber, beberapa shell
+## Catatan `wallet/` — satu paket MV3
 
-`wallet/` hanya punya **satu** salinan kode (`src/`), dan setiap _shell_ di
-`shells/` menyuntikkan tiga hal sebelum render:
-
-| Titik suntik    | Berkas                    | Shell dev                      | Shell desktop                     |
-| --------------- | ------------------------- | ------------------------------ | --------------------------------- |
-| Backend vault   | `src/lib/vaultStore.ts`   | `VITE_VAULT_BACKEND=memory`    | `installVaultKV()` backend berkas |
-| URL RPC         | `src/lib/rpcUrl.ts`       | ikut hostname / `localStorage` | `initRpcUrl()` dari bridge        |
-| Kelas perangkat | `src/lib/deviceCrypto.ts` | heuristik navigator            | `installDeviceClass('desktop')`   |
+`wallet/` punya **satu** permukaan inti (`src/index.ts`) dan satu shell popup.
+Semua aturan kunci, RLP, unit, dan RPC berasal dari modul `src/` root lewat
+alias — tidak ada salinan kripto lokal. `bun run wallet:check` menjalankan
+`coreCheck`, `uiCheck`, typecheck, build, dan `shellCheck` (artefak MV3)
+secara offline.
 
 **Jangan** membuat _vendor snapshot_: `wallet/` dibangun di dalam repo ini,
 jadi ia mengalias `src/` root secara langsung. Snapshot (pola `wallet-ext/`

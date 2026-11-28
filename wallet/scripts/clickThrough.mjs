@@ -1,5 +1,5 @@
 /**
- * R-35 click evidence for the wallet-new popup. Run through the Playwright
+ * R-35 click evidence for the wallet popup. Run through the Playwright
  * browser tool against `vite preview` on http://localhost:5184, with every RPC
  * stubbed in the browser.
  *

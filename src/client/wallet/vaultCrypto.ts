@@ -103,7 +103,7 @@ const isSecureContext = (): boolean => {
  * Crypto yang dipakai vault.
  *
  * Urutan: Web Crypto HANYA di secure context (HTTPS/localhost),
- * SELAIN ITU fallback murni JS — pengguna di `http://<ip-lan>:5174` tetap
+ * SELAIN ITU fallback murni JS — pengguna di `http://<ip-lan>:5184` tetap
  * bisa create/unlock wallet, bukan lagi error "membutuhkan konteks aman".
  */
 const getCrypto = (): Crypto => {

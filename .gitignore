@@ -9,9 +9,9 @@ dist
 build
 package-lock.json
 bun.lock
+# Dua paket UI (explorer, wallet) punya lockfile sendiri yang ikut ter-commit.
 !explorer/bun.lock
 !wallet/bun.lock
-!wallet-new/bun.lock
 # Artefak build cargo miner Rust (Cargo.lock TETAP di-commit)
 apps/miner-rs/target/
 
@@ -20,9 +20,8 @@ apps/miner-rs/target/
 # "/" menyembunyikan dua hal yang seharusnya ikut ter-track:
 #   config  -> explorer/src/config/env.ts (RPC_URL, diimpor 2 modul explorer)
 #
-# CATATAN: `/wallet/*` di bawah hanya mengabaikan file tak ter-track di dalam
-# folder UI wallet (root), BUKAN sumbernya. Package UI sendiri di-whitelist
-# secara eksplisit supaya tetap ter-track.
+# `wallet/` kini paket MV3 biasa: sumbernya ter-track normal, hanya
+# `node_modules/` dan `dist/` yang diabaikan pola global di atas.
 #
 # Data node (LevelDB). Lokasinya ditentukan NEX_DATA_DIR, default `./data`
 # relatif terhadap cwd tempat node dijalankan — lihat
@@ -36,32 +35,6 @@ src/core/base/
 /blocks
 /myWallet
 /MyBackup
-# Store mnemonic node: abaikan isinya, JANGAN package UI-nya.
-/wallet/*
-!/wallet/package.json
-!/wallet/bun.lock
-!/wallet/tsconfig.json
-!/wallet/vite.config.ts
-!/wallet/vite-env.d.ts
-!/wallet/.env.example
-!/wallet/electron-builder.config.cjs
-!/wallet/src/
-!/wallet/scripts/
-!/wallet/shells/
-# `build/` diabaikan global (artefak), tetapi folder ini adalah
-# `buildResources` electron-builder yang berisi ikon installer yang di-commit.
-!/wallet/shells/desktop/build/
-!/wallet/shells/desktop/build/icon.png
-!/wallet/README.md
-# File wallet node sudah dihapus bersama seluruh layer wallet node;
-# baris ini dibiarkan sebagai dokumentasi historis.
-# src/wallet/*.json
-# Penyimpanan vault wallet desktop (Electron userData) bisa muncul di sini
-# saat seseorang menguji dengan data dir lokal; jangan ikut ter-track.
-wallet/shells/desktop/electron/*.local.json
-# Hasil kemas Electron (electron-builder) — ratusan MB, bisa dibuat ulang.
-wallet/release/
-wallet/release-*/
 /config
 /test.ts
 # Direktori data sementara dari test E2E / integrasi.

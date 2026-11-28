@@ -77,8 +77,8 @@ Baca dulu bentuk data sebelum logikanya.
 
 ## 11. Frontend (opsional)
 
-- `wallet/` — dompet React (konsumsi `src/core` lewat alias; satu sumber kode,
-  beberapa shell: `shells/dev` + `shells/desktop`).
+- `wallet/` — dompet MV3 popup (React + Vite, konsumsi `src/` lewat alias);
+  satu paket, tanpa shell desktop/PWA.
 - `explorer/` — explorer blok (hanya impor tipe dari `src/types`).
 
 ## Tips

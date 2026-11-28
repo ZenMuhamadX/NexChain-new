@@ -154,7 +154,7 @@ ok(
 // ============ 1b. fallback murni JS (origin http) ============
 console.log('\n--- vaultCrypto: fallback murni JS (tanpa crypto.subtle) ---')
 
-// Jalur inilah yang dipakai browser saat dibuka lewat http://<ip-lan>:5174.
+// Jalur inilah yang dipakai browser saat dibuka lewat http://<ip-lan>:5184.
 const jsCrypto = createJsCrypto()
 const nativeCrypto = globalThis.crypto
 
@@ -233,7 +233,7 @@ try {
 	)
 
 	// Tanpa argumen keempat = memakai getCrypto() internal, yaitu jalur yang
-	// dilewati pengguna saat membuka http://<ip-lan>:5174.
+	// dilewati pengguna saat membuka http://<ip-lan>:5184.
 	const insecureBlob = await encryptSecret(SECRET, PASSPHRASE, FAST)
 	ok(
 		'getCrypto: TIDAK melempar "membutuhkan konteks aman" lagi',

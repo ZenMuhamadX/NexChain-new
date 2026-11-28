@@ -1,7 +1,7 @@
 import { setRpcUrl } from 'src/client/rpc-client/lib/rpcClient'
 import { setRpcCredentials } from '../rpc'
 
-const STORAGE_KEY = 'wallet-new.rpc'
+const STORAGE_KEY = 'wallet.rpc'
 
 export interface RpcConfig {
 	url: string

@@ -156,7 +156,7 @@ RPC param = base64(payload)
    (Basic Auth) → `{ status, txHash, error? }`.
 6. RBF/percepat: nonce sama, fee 2× (node mensyaratkan laju-fee lebih tinggi).
 
-Sumber: `wallet/src/lib/sendFlow.ts`, `wallet/src/lib/rpc.ts`,
+Sumber: `wallet/src/sendFlow.ts`, `wallet/src/rpc.ts`,
 `src/client/lib/*`, `src/core/encoding/hex/tx/*`.
 
 ## 4. Akun / saldo
@@ -202,7 +202,7 @@ Keberadaan `metadata.blockHeight` = fakta "sudah dieksekusi" (pengganti
 - `{ address, page?, pageSize? }` → `{ count, history, page, pageSize, totalPages }`
   (wallet). Default 25, maks 100. `count` = total, bukan panjang halaman.
 
-Penggabungan pending ada di klien (`wallet/src/lib/rpc.ts` →
+Penggabungan pending ada di klien (`wallet/src/rpc.ts` →
 `fetchActivityPage`): halaman terkonfirmasi + `nex_getPendingByAddress`,
 dedup by `txHash`, pending di atas. Jangan sortir ulang.
 
@@ -290,7 +290,7 @@ PoW). `size` = Σ byte wire tx pengguna; `transactions` tidak memuat coinbase.
 ## 10. Bentuk UI (jika UI ikut dibangun ulang)
 
 8 layar: `Welcome, SetupWallet, Unlock, Home, History, Send, Receive,
-Settings`. Kirim/Terima adalah sheet, bukan navigasi. Method `wallet/src/lib/rpc.ts`:
+Settings`. Kirim/Terima adalah sheet, bukan navigasi. Method `wallet/src/rpc.ts`:
 `fetchAccount`, `fetchPending`, `fetchNextNonce`, `fetchActivityPage`,
 `sendRawTransaction`, `testRpcUrl`. Tampilkan `formatNxcCompact()/
 AmountDisplay` untuk saldo utama; nexu exact hanya di detail disclosure.

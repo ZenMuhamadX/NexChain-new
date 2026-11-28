@@ -73,7 +73,7 @@ export const App = () => {
 		let alive = true
 		const boot = async () => {
 			try {
-				const kv = await createIdbKV('nex-wallet-new')
+				const kv = await createIdbKV('nex-wallet')
 				const nextVault = createWalletVault(kv)
 				const nextConfig = loadRpcConfig()
 				applyRpcConfig(nextConfig)

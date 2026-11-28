@@ -1,6 +1,6 @@
 /**
- * wallet-new UI gate: static checks for design and accessibility rules.
- * Run: bun run check:ui (from wallet-new/).
+ * wallet UI gate: static checks for design and accessibility rules.
+ * Run: bun run check:ui (from wallet/).
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -61,10 +61,7 @@ ok(
 	'no inline event handlers in HTML',
 	!/\son(click|change|load|error)\s*=/i.test(html),
 )
-ok(
-	'UI does not import the old wallet',
-	!/from ['"][^'"]*\/wallet\//.test(source),
-)
+ok('UI has no stale wallet-new imports', !source.includes('wallet-new'))
 ok(
 	'Buffer polyfill is the first entry import',
 	read('src/ui/main.tsx').startsWith("import './polyfill'"),
@@ -209,7 +206,7 @@ ok(
 )
 ok(
 	'Settings can override the explorer URL',
-	explorer.includes("STORAGE_KEY = 'wallet-new.explorer'") &&
+	explorer.includes("STORAGE_KEY = 'wallet.explorer'") &&
 		explorer.includes('persistExplorerUrl') &&
 		read('src/ui/screens.tsx').includes('aria-label="Save explorer URL"'),
 )

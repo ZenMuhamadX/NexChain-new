@@ -1,9 +1,9 @@
 {
-	"name": "nexchain-wallet-new",
+	"name": "nexchain-wallet",
 	"private": true,
 	"version": "0.1.0",
 	"type": "module",
-	"description": "NexChain MV3 popup wallet: canonical root core and a new React UI.",
+	"description": "NexChain MV3 popup wallet: canonical root core and a React UI.",
 	"scripts": {
 		"check": "bun scripts/coreCheck.ts && bun scripts/uiCheck.ts && bun run typecheck && bun run build && bun scripts/shellCheck.ts",
 		"check:core": "bun scripts/coreCheck.ts",

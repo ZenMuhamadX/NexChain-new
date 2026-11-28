@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'wallet-new.explorer'
+const STORAGE_KEY = 'wallet.explorer'
 
 /** Public explorer used when neither Settings nor the build env overrides it. */
 export const DEFAULT_EXPLORER_URL = 'https://explorer.zuns.my.id'

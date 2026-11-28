@@ -8,12 +8,11 @@
  * Fase (bisa dipilih lewat `NEX_CHECK_PHASES`, lihat bawah):
  *
  *   1. offline  — gate murni / LevelDB temp: `check` (tsc), `check:browser`, dan
- *      seluruh `check:*` + `genesis:check`. Tidak butuh node.
- *   2. local    — `wallet:smoke` (murni + `fake-indexeddb`, tanpa node).
- *   3. p2p      — `p2p:smoke` (menyalakan TIGA node sendiri) dan `p2p:fork`
+ *      seluruh `check:*` + `wallet:check` + `genesis:check`. Tidak butuh node.
+ *   2. p2p      — `p2p:smoke` (menyalakan TIGA node sendiri) dan `p2p:fork`
  *      (dua node terisolasi yang lalu dipertemukan untuk membuktikan reorg
  *      cabang-terberat di jaringan hidup).
- *   4. live     — `miner:rs`. Butuh node HIDUP, jadi skrip ini menyalakan
+ *   3. live     — `miner:rs`. Butuh node HIDUP, jadi skrip ini menyalakan
  *      SATU node sementara untuknya: data dir di folder temp OS + port RPC
  *      bebas (tidak bentrok dengan node dev yang mungkin sedang jalan),
  *      kredensial tulis dikosongkan (-> loopback tanpa Basic Auth; nilai kosong
@@ -22,7 +21,7 @@
  *      benar-benar keluar — di Windows itu bikin `rm` EBUSY).
  *      Mining satu blok di node sementara ini murah: tinggi 1 punya induk
  *      genesis (parentHeight 0) sehingga difficulty TETAP 20 bit (~1M hash).
- *   5. explorer — smoke explorer. Ia BUTUH node dengan >= 5 blok
+ *   4. explorer — smoke explorer. Ia BUTUH node dengan >= 5 blok
  *      (`nex_getRecentBlocks(5)`). Menyiapkannya sendiri mahal: rantai baru
  *      mulai 20 bit dan retarget menaikkan +2 bit/blok saat blok ditambang
  *      cepat, jadi 5 blok berturut-turut ~356M hash (~20 menit di mesin
@@ -63,14 +62,8 @@ const delay = (ms: number): Promise<void> =>
 // Pemilihan fase
 // ---------------------------------------------------------------------------
 
-type Phase = 'offline' | 'local' | 'p2p' | 'live' | 'explorer'
-const ALL_PHASES: readonly Phase[] = [
-	'offline',
-	'local',
-	'p2p',
-	'live',
-	'explorer',
-]
+type Phase = 'offline' | 'p2p' | 'live' | 'explorer'
+const ALL_PHASES: readonly Phase[] = ['offline', 'p2p', 'live', 'explorer']
 
 /** `NEX_CHECK_FAST=1` -> hanya gate offline (tanpa smoke). */
 const FAST = process.env.NEX_CHECK_FAST === '1'
@@ -181,7 +174,7 @@ const OFFLINE_GATES: ReadonlyArray<{ label: string; script: string }> = [
 	{ label: 'urutan nonce', script: 'check:nonce-order' },
 	{ label: 'direktori data', script: 'check:data' },
 	{ label: 'log berkas', script: 'check:log' },
-	{ label: 'PWA wallet (build + artefak)', script: 'wallet:smoke:pwa' },
+	{ label: 'wallet (core + UI + artefak MV3)', script: 'wallet:check' },
 	{ label: 'genesis', script: 'genesis:check' },
 ]
 
@@ -192,12 +185,8 @@ const runOfflinePhase = async (): Promise<void> => {
 }
 
 // ---------------------------------------------------------------------------
-// Fase 2 & 3 — smoke lokal & P2P yang menyalakan node sendiri
+// Fase 2 — P2P yang menyalakan node sendiri
 // ---------------------------------------------------------------------------
-
-const runLocalPhase = async (): Promise<void> => {
-	await runGate('smoke wallet (lokal)', 'wallet:smoke')
-}
 
 const runP2pPhase = async (): Promise<void> => {
 	await runGate('smoke P2P (tiga node lokal)', 'p2p:smoke')
@@ -236,7 +225,7 @@ const rpc = async <T>(
 }
 
 // ---------------------------------------------------------------------------
-// Fase 4 — `miner:rs` terhadap node sementara (tanpa node manual)
+// Fase 3 — `miner:rs` terhadap node sementara (tanpa node manual)
 // ---------------------------------------------------------------------------
 
 /** Cari port TCP bebas dari OS supaya tidak bentrok dengan node dev. */
@@ -403,7 +392,7 @@ const runLivePhase = async (): Promise<void> => {
 }
 
 // ---------------------------------------------------------------------------
-// Fase 5 — `explorer smoke` terhadap node yang sudah ada (>= 5 blok)
+// Fase 4 — `explorer smoke` terhadap node yang sudah ada (>= 5 blok)
 // ---------------------------------------------------------------------------
 
 /** Baca `VITE_RPC_URL` dari `explorer/.env`, kalau ada. */
@@ -475,7 +464,6 @@ const main = async (): Promise<void> => {
 	console.log(`fase: ${phases.join(', ')}${FAST ? ' (NEX_CHECK_FAST=1)' : ''}`)
 
 	if (wants('offline')) await runOfflinePhase()
-	if (wants('local')) await runLocalPhase()
 	if (wants('p2p')) await runP2pPhase()
 	if (wants('live')) await runLivePhase()
 	if (wants('explorer')) await runExplorerPhase()

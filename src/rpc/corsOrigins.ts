@@ -11,22 +11,19 @@
  */
 
 /**
- * Origin default — port dev Vite explorer (5173) / wallet (5174) pada
+ * Origin default — port dev Vite explorer (5173) / wallet (5184) pada
  * `localhost` DAN `127.0.0.1`.
  *
- * `"null"` ikut disertakan BUKAN karena lalai, tapi karena Electron desktop
- * wallet memuat renderer dari `file://` sehingga browser mengirim
- * `Origin: "null"`. Tanpa entri itu wallet desktop tidak bisa bicara sama
- * sekali dengan node lokal. Aman untuk tetap ada: tulisan tetap
- * terproteksi Basic Auth (lihat `src/rpc/authLogic.ts`), dan yang terbaca
- * hanya data rantai publik. Operator yang tidak butuh shell Electron boleh
- * membuang `"null"` dari `RPC_CORS_ORIGINS`.
+ * `"null"` ikut disertakan untuk kompatibilitas dengan popup ekstensi dan
+ * halaman `file://` yang mengirim `Origin: "null"` saat memanggil RPC.
+ * Aman untuk tetap ada: tulisan tetap terproteksi Basic Auth (lihat
+ * `src/rpc/authLogic.ts`), dan yang terbaca hanya data rantai publik.
  */
 const DEFAULT_ORIGINS: readonly string[] = [
 	'http://localhost:5173',
-	'http://localhost:5174',
+	'http://localhost:5184',
 	'http://127.0.0.1:5173',
-	'http://127.0.0.1:5174',
+	'http://127.0.0.1:5184',
 	'null',
 ]
 
