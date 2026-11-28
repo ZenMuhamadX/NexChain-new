@@ -15,10 +15,14 @@ import { decodeTx } from 'src/core/encoding/hex/tx/decodeTx'
 import { getPendingReserve } from 'src/core/transaction/getPendingReserve'
 import { isValidAddress } from 'src/core/transaction/utils/isValidAddress'
 import { loadMempool } from 'src/core/state/storage/mempool/loadMempool'
-import { countPendingBySender, getPendingBySender } from 'src/core/state/storage/mempool/mempoolIndex'
+import {
+	countPendingBySender,
+	getPendingBySender,
+} from 'src/core/state/storage/mempool/mempoolIndex'
 import { blockSummary } from 'src/types/block'
 import { CHAIN_ID } from 'src/crypto/chainId'
-import { getWork, submitWork } from 'src/core/consensus/work'
+import { getWork, reportMining, submitWork } from 'src/core/consensus/work'
+import { getMiningStats } from 'src/core/consensus/miningStats'
 import { getSyncStatus } from 'src/core/events/syncState'
 import { getPeerStateSnapshot } from 'src/core/events/peerState'
 import { formatBits } from 'src/core/consensus/difficulty'
@@ -342,6 +346,18 @@ rpc.addMethod('nex_getWork', async (params?: unknown) => {
 
 rpc.addMethod('nex_submitWork', async (params?: unknown) => {
 	return await submitWork(params)
+})
+
+// Statistik mining in-memory (bukan state rantai). Read-only, tanpa auth.
+// Angka hilang saat restart — memang observabilitas proses, bukan konsensus.
+rpc.addMethod('nex_getMiningStats', () => {
+	return getMiningStats()
+})
+
+// Telemetry miner (hashrate). Hanya menyimpan angka di memori; miner boleh
+// gagal melapor tanpa memengaruhi `nex_submitWork`.
+rpc.addMethod('nex_reportMining', (params?: unknown) => {
+	return reportMining(params)
 })
 
 /**

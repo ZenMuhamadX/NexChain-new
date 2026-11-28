@@ -32,6 +32,7 @@ export const WRITE_METHODS: readonly string[] = [
 	'nex_sendRawTransaction',
 	'nex_getWork',
 	'nex_submitWork',
+	'nex_reportMining',
 	/**
 	 * Tidak menulis state apa pun — sengaja ada di daftar ini.
 	 *

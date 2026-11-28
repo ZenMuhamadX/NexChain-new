@@ -59,13 +59,14 @@ const PASSWORD = 'rahasia-123'
 console.log('GROUP 1 — method tulis vs baca + ekstraksi body:')
 
 ok(
-	'daftar method tulis berisi 5 method (transaksi x2, mining x2, uji auth)',
-	WRITE_METHODS.length === 5 &&
+	'daftar method tulis berisi 6 method (transaksi x2, mining x3, uji auth)',
+	WRITE_METHODS.length === 6 &&
 		[
 			'nex_sendTransaction',
 			'nex_sendRawTransaction',
 			'nex_getWork',
 			'nex_submitWork',
+			'nex_reportMining',
 			'nex_authCheck',
 		].every((method) => WRITE_METHODS.includes(method)),
 	WRITE_METHODS.join(','),

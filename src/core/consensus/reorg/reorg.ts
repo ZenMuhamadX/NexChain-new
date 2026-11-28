@@ -35,6 +35,7 @@ import {
 	rollbackAbove,
 } from 'src/core/state/journal/store'
 import { markForked, markSynced } from 'src/core/events/syncState'
+import { publishTip } from 'src/core/events/nodeEvents'
 import { logToConsole } from 'src/logging/logging'
 import { sumWork } from './forkChoice'
 import {
@@ -268,6 +269,7 @@ export const switchToBranch = async (
 		// Sebagian record hilang — jangan lanjut ke replay di atas state
 		// setengah. Boot recovery akan merapikan; buka mining agar tak macet.
 		markSynced()
+		publishTip()
 		return {
 			status: false,
 			reason: `rollback tidak lengkap (${rolled}/${depth}; journal hilang?)`,
@@ -292,6 +294,7 @@ export const switchToBranch = async (
 		const result = await chains.commitBlock(block)
 		if (!result.status) {
 			markSynced({ localHeight: forkHeight + committed })
+			publishTip()
 			return {
 				status: false,
 				reason: `replay cabang gagal di height ${block.block.height}`,
@@ -306,6 +309,9 @@ export const switchToBranch = async (
 
 	const newHeight = forkHeight + committed
 	markSynced({ localHeight: newHeight })
+	// Long-poll: satu sinyal setelah reorg selesai. `commitBlock` selama
+	// replay tidak menerbitkan karena fase masih `forked`.
+	publishTip()
 	// Buang sisa entri pool yang kini sudah lokal / basi.
 	prunePoolAtOrBelow(newHeight)
 

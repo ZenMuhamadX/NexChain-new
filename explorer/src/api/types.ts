@@ -198,6 +198,48 @@ export interface SyncStatus {
 	updatedAt: number
 }
 
+/** `nex_getMiningStats` — observabilitas proses, bukan state rantai. */
+export interface MiningStats {
+	startedAt: number
+	uptimeMs: number
+	workRequests: number
+	workRejected: number
+	jobsCreated: number
+	jobsReused: number
+	longPollRequests: number
+	longPollWakes: number
+	longPollTimeouts: number
+	activeWaiters: number
+	submits: number
+	accepted: number
+	stale: number
+	invalidHash: number
+	lowDifficulty: number
+	rejected: number
+	lastWorkError: string | null
+	lastJob: {
+		jobId: string
+		height: number
+		difficulty: string
+		minerAddress: string
+		at: number
+	} | null
+	lastAccepted: {
+		height: number
+		hash: string
+		difficulty: string
+		minerAddress: string
+		at: number
+	} | null
+	miners: {
+		minerAddress: string
+		hashRate: number
+		jobId: string | null
+		height: number | null
+		updatedAt: number
+	}[]
+}
+
 /** `nex_getPeerInfo` — hanya bagian yang dipakai UI. */
 export interface PeerSnapshot {
 	peers: {

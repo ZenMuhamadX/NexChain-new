@@ -15,9 +15,11 @@ import type { Block } from 'src/core/block/blockModel'
 import type { TxInterface } from 'src/types/transaction'
 
 type Listener<T> = (value: T) => void
+type VoidListener = () => void
 
 const blockListeners = new Set<Listener<Block>>()
 const txListeners = new Set<Listener<TxInterface>>()
+const tipListeners = new Set<VoidListener>()
 
 /** Berlangganan blok lokal yang baru ter-commit. Balikan = fungsi lepas. */
 export const subscribeBlocks = (listener: Listener<Block>): (() => void) => {
@@ -56,6 +58,39 @@ export const publishTx = (tx: TxInterface): void => {
 			listener(tx)
 		} catch {
 			// sengaja diabaikan
+		}
+	}
+}
+
+/**
+ * Berlangganan PERUBAHAN TIP (blok baru ter-commit ATAU rollback reorg).
+ *
+ * Sengaja terpisah dari `subscribeBlocks`: listener tip adalah koordinasi
+ * node-local (mis. membangunkan `nex_getWork` long-poll), sedangkan
+ * `publishBlock` juga memicu siaran P2P. Memakai bus yang sama akan membuat
+ * blok yang datang DARI peer dipantulkan kembali ke peer lain.
+ *
+ * Listener tidak menerima blok: pemanggil yang butuh job harus masuk lagi ke
+ * jalur `nex_getWork` biasa, sehingga template tetap disusun di bawah
+ * `workQueue` dengan validasi yang sama.
+ */
+export const subscribeTip = (listener: VoidListener): (() => void) => {
+	tipListeners.add(listener)
+	return () => {
+		tipListeners.delete(listener)
+	}
+}
+
+/**
+ * Terbitkan perubahan tip. Error listener diabaikan — sama seperti
+ * `publishBlock`: bug di waiter long-poll TIDAK BOLEH menggagalkan commit.
+ */
+export const publishTip = (): void => {
+	for (const listener of tipListeners) {
+		try {
+			listener()
+		} catch {
+			// sengaja diabaikan: koordinasi waiter bukan bagian konsensus
 		}
 	}
 }

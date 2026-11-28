@@ -28,6 +28,7 @@
 		"check:mempool-reserve": "bun run scripts/mempoolReserveCheck.ts",
 		"check:mempool-sweep": "bun run scripts/mempoolSweepCheck.ts",
 		"check:pow": "bun run scripts/powParityCheck.ts",
+		"check:mining": "bun run scripts/miningLongPollCheck.ts",
 		"check:nonce-order": "bun run scripts/nonceOrderCheck.ts",
 		"check:data": "bun run scripts/dataDirCheck.ts",
 		"check:all": "bun run scripts/checkAll.ts",

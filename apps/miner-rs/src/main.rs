@@ -23,7 +23,8 @@ mod midstate;
 
 use std::io::{IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use difficulty::meets_difficulty;
@@ -36,6 +37,12 @@ const DEFAULT_RPC: &str = "http://localhost:8000/rpc";
 const CHUNK: u64 = 1 << 16;
 const RETRY_MS: u64 = 3_000;
 const HASHRATE_MS: u64 = 5_000;
+/// Lama request long-poll ditahan node. Node menjepit 5–60 detik.
+const LONG_POLL_MS: u64 = 25_000;
+/// Timeout HTTP watcher harus DI ATAS `LONG_POLL_MS`.
+const LONG_POLL_TIMEOUT_SECS: u64 = 40;
+/// Laporan hashrate tidak boleh menahan loop mining lama-lama.
+const REPORT_TIMEOUT_SECS: u64 = 2;
 
 struct Args {
     rpc: String,
@@ -248,8 +255,12 @@ struct Rpc {
 
 impl Rpc {
     fn new(args: &Args) -> Self {
+        Self::new_with_timeout(args, Duration::from_secs(15))
+    }
+
+    fn new_with_timeout(args: &Args, timeout: Duration) -> Self {
         let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(15)))
+            .timeout_global(Some(timeout))
             .http_status_as_error(false)
             .build()
             .into();
@@ -268,6 +279,23 @@ impl Rpc {
             id: 0,
             auth,
             user: args.user.clone(),
+        }
+    }
+
+    /// Salinan koneksi untuk thread lain (watcher long-poll / reporter).
+    /// `auth` disalin supaya tidak memicu prompt dari thread non-interaktif.
+    fn clone_with_timeout(&self, timeout: Duration) -> Self {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(timeout))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        Self {
+            agent,
+            url: self.url.clone(),
+            id: 0,
+            auth: self.auth.clone(),
+            user: self.user.clone(),
         }
     }
 
@@ -413,8 +441,18 @@ fn hex_nibble(byte: u8) -> Result<u8, String> {
     }
 }
 
-fn get_work(rpc: &mut Rpc, address: &str) -> Result<Work, GetWorkError> {
-    let result = match rpc.call_auth("nex_getWork", Some(json!({ "minerAddress": address }))) {
+fn get_work(
+    rpc: &mut Rpc,
+    address: &str,
+    long_poll: Option<(&str, u64)>,
+) -> Result<Work, GetWorkError> {
+    let mut params = json!({ "minerAddress": address });
+    if let Some((job_id, timeout_ms)) = long_poll {
+        params["longPoll"] = json!(true);
+        params["jobId"] = json!(job_id);
+        params["timeoutMs"] = json!(timeout_ms);
+    }
+    let result = match rpc.call_auth("nex_getWork", Some(params)) {
         Ok(result) => result,
         Err(RpcError::AuthFailed(message)) => return Err(GetWorkError::Fatal(message)),
         Err(other) => return Err(GetWorkError::Retry(other.to_string())),
@@ -498,13 +536,137 @@ fn submit(rpc: &mut Rpc, work: &Work, nonce: u32, hash_hex: &str) -> Result<(), 
     }
 }
 
+fn report_hashrate(rpc: &mut Rpc, address: &str, work: &Work, hash_rate: f64) {
+    // Telemetry best-effort: gagal lapor tidak boleh menghentikan mining.
+    let _ = rpc.call(
+        "nex_reportMining",
+        Some(json!({
+            "minerAddress": address,
+            "hashRate": hash_rate,
+            "jobId": work.job_id,
+            "height": work.height,
+        })),
+    );
+}
+
+/// Thread long-poll: menunggu tip berubah, lalu menyerahkan job baru ke loop
+/// utama. Koneksi RPC-nya SENDIRI supaya submit di thread utama tidak diblokir
+/// oleh request yang sedang ditahan node.
+struct WorkWatcher {
+    stop: Arc<AtomicBool>,
+    changed: Arc<AtomicBool>,
+    next: Arc<Mutex<Option<Work>>>,
+    _handle: JoinHandle<()>,
+}
+
+impl WorkWatcher {
+    fn spawn(
+        mut rpc: Rpc,
+        address: String,
+        job_id: String,
+        generation: u64,
+        current_generation: Arc<AtomicU64>,
+    ) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let changed = Arc::new(AtomicBool::new(false));
+        let next = Arc::new(Mutex::new(None));
+
+        let thread_stop = Arc::clone(&stop);
+        let thread_changed = Arc::clone(&changed);
+        let thread_next = Arc::clone(&next);
+        let thread_generation = Arc::clone(&current_generation);
+
+        let handle = std::thread::spawn(move || {
+            let watching = job_id;
+            while !thread_stop.load(Ordering::Relaxed)
+                && thread_generation.load(Ordering::Relaxed) == generation
+            {
+                let started = Instant::now();
+                match get_work(&mut rpc, &address, Some((&watching, LONG_POLL_MS))) {
+                    Ok(work) => {
+                        if thread_stop.load(Ordering::Relaxed)
+                            || thread_generation.load(Ordering::Relaxed) != generation
+                        {
+                            return;
+                        }
+                        if work.job_id != watching {
+                            let mut slot = thread_next.lock().unwrap();
+                            *slot = Some(work);
+                            drop(slot);
+                            thread_changed.store(true, Ordering::Relaxed);
+                            return;
+                        }
+                        // Node lama mengabaikan `longPoll` dan membalas job
+                        // yang sama seketika. Jangan hammer request.
+                        if started.elapsed() < Duration::from_secs(1) {
+                            sleep_interruptible(&thread_stop, Duration::from_secs(1));
+                        }
+                    }
+                    Err(GetWorkError::Retry(reason)) => {
+                        if thread_stop.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        eprintln!(
+                            "long-poll getWork gagal: {reason} — coba lagi {}s",
+                            RETRY_MS / 1000
+                        );
+                        sleep_interruptible(&thread_stop, Duration::from_millis(RETRY_MS));
+                    }
+                    Err(GetWorkError::Fatal(reason)) => {
+                        eprintln!("long-poll berhenti: {reason}");
+                        return;
+                    }
+                }
+            }
+        });
+
+        Self {
+            stop,
+            changed,
+            next,
+            _handle: handle,
+        }
+    }
+
+    fn take_next(&self) -> Option<Work> {
+        if !self.changed.swap(false, Ordering::Relaxed) {
+            return None;
+        }
+        self.next.lock().unwrap().take()
+    }
+
+    fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+fn sleep_interruptible(stop: &AtomicBool, duration: Duration) {
+    let until = Instant::now() + duration;
+    while Instant::now() < until {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 struct Outcome {
     nonce: u32,
     hash: [u8; 32],
 }
 
 /// Cari satu nonce. Return `(solusi, total hash, detik)`.
-fn mine(work: &Work, threads: usize) -> (Option<Outcome>, u64, f64) {
+///
+/// `external_stop` dinyalakan watcher long-poll saat tip berubah; worker
+/// berhenti pada batas chunk berikutnya. `report_rpc` hanya dipakai thread
+/// monitor (tiap 5 detik), jadi tidak pernah menyentuh worker hashing.
+fn mine(
+    work: &Work,
+    threads: usize,
+    external_stop: Option<&AtomicBool>,
+    mut report_rpc: Option<&mut Rpc>,
+    address: &str,
+) -> (Option<Outcome>, u64, f64) {
     // Payload sudah divalidasi `get_work`; kalau tetap gagal, jangan panic —
     // kembalikan tanpa solusi supaya loop meminta job baru.
     let template = match PowHasher::new(&work.payload) {
@@ -524,7 +686,9 @@ fn mine(work: &Work, threads: usize) -> (Option<Outcome>, u64, f64) {
             scope.spawn(|| {
                 let mut hasher = template.clone();
                 loop {
-                    if stop.load(Ordering::Relaxed) {
+                    if stop.load(Ordering::Relaxed)
+                        || external_stop.is_some_and(|flag| flag.load(Ordering::Relaxed))
+                    {
                         return;
                     }
                     let start = cursor.fetch_add(CHUNK, Ordering::Relaxed);
@@ -560,6 +724,10 @@ fn mine(work: &Work, threads: usize) -> (Option<Outcome>, u64, f64) {
         let mut last_report = Instant::now();
         let mut last_total = 0u64;
         while !done.load(Ordering::Relaxed) {
+            if external_stop.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                stop.store(true, Ordering::Relaxed);
+                break;
+            }
             if now_ms() >= work.expires_at {
                 stop.store(true, Ordering::Relaxed);
                 break;
@@ -568,6 +736,9 @@ fn mine(work: &Work, threads: usize) -> (Option<Outcome>, u64, f64) {
                 let total = hashes.load(Ordering::Relaxed);
                 let rate = (total - last_total) as f64 / last_report.elapsed().as_secs_f64();
                 println!("  ... {} ({} hash)", format_rate(rate), total);
+                if let Some(rpc) = report_rpc.as_deref_mut() {
+                    report_hashrate(rpc, address, work, rate);
+                }
                 last_report = Instant::now();
                 last_total = total;
             }
@@ -579,6 +750,21 @@ fn mine(work: &Work, threads: usize) -> (Option<Outcome>, u64, f64) {
     let total = hashes.load(Ordering::Relaxed);
     let elapsed = started.elapsed().as_secs_f64();
     (solution.into_inner().unwrap(), total, elapsed)
+}
+
+/// Ambil job biasa (bukan long-poll), dengan retry yang sama seperti loop
+/// lama: error sementara ditunggu, error auth/config berhenti.
+fn fetch_work_blocking(rpc: &mut Rpc, address: &str) -> Result<Work, String> {
+    loop {
+        match get_work(rpc, address, None) {
+            Ok(work) => return Ok(work),
+            Err(GetWorkError::Retry(reason)) => {
+                eprintln!("getWork ditolak: {reason} — coba lagi {}s", RETRY_MS / 1000);
+                std::thread::sleep(Duration::from_millis(RETRY_MS));
+            }
+            Err(GetWorkError::Fatal(reason)) => return Err(reason),
+        }
+    }
 }
 
 fn run() -> Result<(), String> {
@@ -631,50 +817,97 @@ fn run() -> Result<(), String> {
             .unwrap_or_default()
     );
 
-    loop {
-        let work = match get_work(&mut rpc, &args.address) {
-            Ok(work) => work,
-            Err(GetWorkError::Retry(reason)) => {
-                eprintln!("getWork ditolak: {reason} — coba lagi {}s", RETRY_MS / 1000);
-                std::thread::sleep(Duration::from_millis(RETRY_MS));
-                continue;
-            }
-            Err(GetWorkError::Fatal(reason)) => return Err(reason),
-        };
+    let generation_counter = Arc::new(AtomicU64::new(0));
+    let mut report_rpc = rpc.clone_with_timeout(Duration::from_secs(REPORT_TIMEOUT_SECS));
+    let mut work = fetch_work_blocking(&mut rpc, &args.address)?;
 
+    loop {
         println!(
             "Job {} | height #{} | difficulty 0x{:08x} | SHA256d",
             work.job_id, work.height, work.difficulty
         );
 
-        let (solution, hashes, elapsed) = mine(&work, args.threads);
-        let Some(solution) = solution else {
-            println!(
-                "Nonce uint32 habis atau job kedaluwarsa tanpa solusi — minta job baru..."
-            );
-            continue;
+        // Setiap sesi mining punya watcher sendiri. Generasi mencegah watcher
+        // lama (yang masih tertahan di HTTP) menimpa job sesi berikutnya.
+        let generation = generation_counter.fetch_add(1, Ordering::Relaxed) + 1;
+        let watcher = if args.once {
+            None
+        } else {
+            Some(WorkWatcher::spawn(
+                rpc.clone_with_timeout(Duration::from_secs(LONG_POLL_TIMEOUT_SECS)),
+                args.address.clone(),
+                work.job_id.clone(),
+                generation,
+                Arc::clone(&generation_counter),
+            ))
         };
+        let changed = watcher.as_ref().map(|w| Arc::clone(&w.changed));
+        report_rpc.auth = rpc.auth.clone();
+        report_rpc.user = rpc.user.clone();
 
-        let hash_hex = to_hex(&solution.hash);
-        let rate = hashes as f64 / elapsed.max(0.001);
-        println!(
-            "Solusi: nonce {} (uint32) hash {} ({:.1}s @ {}) — submit...",
-            solution.nonce,
-            hash_hex,
-            elapsed,
-            format_rate(rate)
+        let (solution, hashes, elapsed) = mine(
+            &work,
+            args.threads,
+            changed.as_deref(),
+            Some(&mut report_rpc),
+            &args.address,
         );
-
-        if let Err(reason) = submit(&mut rpc, &work, solution.nonce, &hash_hex) {
-            if args.once {
-                return Err(format!("submit ditolak: {reason}"));
-            }
-            eprintln!("Ditolak: {reason} — ambil job baru...\n");
-        } else if args.once {
-            // Gate butuh sinyal keluar yang jelas: submit diterima = sukses.
-            return Ok(());
+        if let Some(watcher) = &watcher {
+            watcher.stop();
         }
-        // Selesai atau ditolak: tip sudah bergerak, job lama basi → ulangi.
+
+        if let Some(solution) = solution {
+            let hash_hex = to_hex(&solution.hash);
+            let rate = hashes as f64 / elapsed.max(0.001);
+            println!(
+                "Solusi: nonce {} (uint32) hash {} ({:.1}s @ {}) — submit...",
+                solution.nonce,
+                hash_hex,
+                elapsed,
+                format_rate(rate)
+            );
+
+            match submit(&mut rpc, &work, solution.nonce, &hash_hex) {
+                Ok(()) => {
+                    if args.once {
+                        // Gate butuh sinyal keluar yang jelas: submit diterima = sukses.
+                        return Ok(());
+                    }
+                    work = fetch_work_blocking(&mut rpc, &args.address)?;
+                    continue;
+                }
+                Err(reason) => {
+                    if args.once {
+                        return Err(format!("submit ditolak: {reason}"));
+                    }
+                    eprintln!("Ditolak: {reason} — ambil job baru...\n");
+                    // Watcher mungkin sudah membawa job di atas tip baru.
+                    if let Some(next) = watcher.as_ref().and_then(WorkWatcher::take_next) {
+                        println!(
+                            "Tip berubah — pakai job {} height #{}",
+                            next.job_id, next.height
+                        );
+                        work = next;
+                        continue;
+                    }
+                    work = fetch_work_blocking(&mut rpc, &args.address)?;
+                    continue;
+                }
+            }
+        }
+
+        // Tanpa solusi: kalau tip berubah, watcher sudah membawa job baru.
+        if let Some(next) = watcher.as_ref().and_then(WorkWatcher::take_next) {
+            println!(
+                "Tip berubah — job baru {} height #{}",
+                next.job_id, next.height
+            );
+            work = next;
+            continue;
+        }
+
+        println!("Nonce uint32 habis atau job kedaluwarsa tanpa solusi — minta job baru...");
+        work = fetch_work_blocking(&mut rpc, &args.address)?;
     }
 }
 

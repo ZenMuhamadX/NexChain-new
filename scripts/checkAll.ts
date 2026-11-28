@@ -177,6 +177,7 @@ const OFFLINE_GATES: ReadonlyArray<{ label: string; script: string }> = [
 	{ label: 'reserve mempool', script: 'check:mempool-reserve' },
 	{ label: 'sweep mempool', script: 'check:mempool-sweep' },
 	{ label: 'paritas PoW', script: 'check:pow' },
+	{ label: 'mining stats + long-poll', script: 'check:mining' },
 	{ label: 'urutan nonce', script: 'check:nonce-order' },
 	{ label: 'direktori data', script: 'check:data' },
 	{ label: 'log berkas', script: 'check:log' },

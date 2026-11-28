@@ -40,6 +40,8 @@ import {
 	writeJournalRecord,
 } from 'src/core/state/journal/store'
 import { withCommitLock } from './commitLock'
+import { publishTip } from 'src/core/events/nodeEvents'
+import { isSyncing } from 'src/core/events/syncState'
 
 export class BlockChains {
 	constructor() {
@@ -224,6 +226,12 @@ export class BlockChains {
 			// MAX_REORG_DEPTH supaya store tidak tumbuh tanpa batas.
 			await pruneJournal(block.block.height)
 			rememberBlockHeader(block)
+
+			// Long-poll `nex_getWork`: beri tahu waiter bahwa tip berubah.
+			// Saat fase `syncing`/`forked` sengaja TIDAK diterbitkan — reorg
+			// menerbitkan satu kali setelah replay selesai, dan IBD tidak
+			// boleh membangun job di tengah rantai yang belum final.
+			if (!isSyncing()) publishTip()
 
 			return { block, status: true }
 		} catch (error) {

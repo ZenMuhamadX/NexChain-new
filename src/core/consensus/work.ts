@@ -25,7 +25,7 @@ import { chains } from 'src/core/block/initBlock'
 import { isValidAddress } from 'src/core/transaction/utils/isValidAddress'
 import { mineLog } from 'src/logging/mineLog'
 import { logToConsole } from 'src/logging/logging'
-import { publishBlock } from 'src/core/events/nodeEvents'
+import { publishBlock, subscribeTip } from 'src/core/events/nodeEvents'
 import { isSyncing } from 'src/core/events/syncState'
 import { loggingErr } from 'src/logging/errorLog'
 import { generateTimestampz } from 'src/core/encoding/lib/generateTimestamp'
@@ -36,6 +36,25 @@ import { getAccount } from 'src/core/state/account/getAccount'
 import { sweepUnaffordableMempool } from 'src/core/state/storage/mempool/sweepMempool'
 import { compareFeeRate } from 'src/core/transaction/utils/feeRate'
 import { MAX_BLOCK_WIRE_BYTES, MAX_TX_PER_BLOCK } from './blockLimits'
+import {
+	cancelWorkWaiter,
+	hasWorkWaiter,
+	waitForWorkChange,
+	wakeAllWorkWaiters,
+} from './workWaiters'
+import {
+	recordJobCreated,
+	recordJobReused,
+	recordLongPollRequest,
+	recordLongPollTimeout,
+	recordLongPollWake,
+	recordMinerTelemetry,
+	recordSubmitAccepted,
+	recordSubmitRejected,
+	recordSubmitRequest,
+	recordWorkRejected,
+	recordWorkRequest,
+} from './miningStats'
 
 /**
  * Protokol job mining node ↔ miner eksternal (semua lewat JSON-RPC yang
@@ -140,6 +159,57 @@ const parseMinerAddress = (raw: unknown): string | undefined => {
 	return undefined
 }
 
+/** Normalisasi `NxC`/`nxc` + hex apa pun menjadi bentuk kanonik node. */
+const normalizeMinerAddress = (provided: string): string => {
+	const raw = provided.trim()
+	return /^NxC/i.test(raw)
+		? `NxC${raw.slice(3).toLowerCase()}`
+		: raw.toLowerCase()
+}
+
+/**
+ * Batas long-poll. Default 25 detik sengaja di bawah idle timeout proxy umum
+ * (30–60 detik), jadi koneksi ditutup oleh node sendiri, bukan oleh proxy —
+ * miner lalu mengulang request yang sama tanpa kehilangan job.
+ */
+export const WORK_LONG_POLL_DEFAULT_MS = 25_000
+export const WORK_LONG_POLL_MIN_MS = 5_000
+export const WORK_LONG_POLL_MAX_MS = 60_000
+
+interface ParsedLongPoll {
+	enabled: boolean
+	jobId: string | null
+	timeoutMs: number
+}
+
+const parseLongPoll = (raw: unknown): ParsedLongPoll => {
+	const value = firstParam(raw)
+	if (value === null || typeof value !== 'object') {
+		return {
+			enabled: false,
+			jobId: null,
+			timeoutMs: WORK_LONG_POLL_DEFAULT_MS,
+		}
+	}
+	const record = value as Record<string, unknown>
+	const requested = record.timeoutMs
+	const timeoutMs =
+		typeof requested === 'number' && Number.isFinite(requested)
+			? Math.min(
+					Math.max(Math.trunc(requested), WORK_LONG_POLL_MIN_MS),
+					WORK_LONG_POLL_MAX_MS,
+				)
+			: WORK_LONG_POLL_DEFAULT_MS
+	return {
+		enabled: record.longPoll === true,
+		jobId:
+			typeof record.jobId === 'string' && record.jobId.length > 0
+				? record.jobId
+				: null,
+		timeoutMs,
+	}
+}
+
 interface ParsedSubmit {
 	jobId: string
 	nonce: number
@@ -189,8 +259,83 @@ const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
 	return running
 }
 
-export const getWork = (rawParams?: unknown): Promise<WorkResult> =>
-	enqueue(() => executeGetWork(rawParams))
+// Long-poll hanya koordinasi node-local: saat tip berubah, bangunkan waiter.
+// Setelah bangun, waiter masuk lagi ke `executeGetWork` — job tidak pernah
+// disusun di jalur event.
+subscribeTip(() => {
+	wakeAllWorkWaiters('tip')
+})
+
+/**
+ * `nex_getWork` — mode biasa atau long-poll.
+ *
+ * Mode long-poll TIDAK menahan `workQueue`: request hanya mendaftarkan waiter
+ * setelah job saat ini dikembalikan. Saat tip berubah, waiter bangun lalu
+ * mengecek ulang lewat `executeGetWork` yang sama. Submit dari miner lain
+ * tetap bisa masuk queue selama request ditahan.
+ */
+export const getWork = async (rawParams?: unknown): Promise<WorkResult> => {
+	const longPoll = parseLongPoll(rawParams)
+	recordWorkRequest()
+
+	if (!longPoll.enabled) {
+		const result = await enqueue(() => executeGetWork(rawParams))
+		if (!result.status) recordWorkRejected(result.error)
+		return result
+	}
+
+	recordLongPollRequest()
+	const first = await enqueue(() => executeGetWork(rawParams))
+	if (!first.status) {
+		recordWorkRejected(first.error)
+		return first
+	}
+
+	// Job yang diminta bukan job yang masih aktif (mis. miner baru start atau
+	// sudah ketinggalan) → tidak ada alasan menahan response.
+	if (longPoll.jobId === null || longPoll.jobId !== first.jobId) return first
+
+	// Satu waiter per alamat: request kedua langsung dijawab job saat ini.
+	if (hasWorkWaiter(first.minerAddress)) return first
+
+	const waiter = waitForWorkChange({
+		minerAddress: first.minerAddress,
+		timeoutMs: longPoll.timeoutMs,
+	})
+
+	// Tutup race: tip bisa berubah SESUDAH executeGetWork tetapi SEBELUM
+	// waiter terdaftar. Cek sekali lagi di dalam queue; bila sudah berubah,
+	// batalkan waiter dan bangun job baru sekarang.
+	const stillCurrent = await enqueue(async () => {
+		try {
+			const tip = (await getCurrentBlock()) as Block | undefined
+			return (
+				tip !== undefined &&
+				tip.block.header.hash === first.previousBlockHash &&
+				tip.block.height === first.height - 1
+			)
+		} catch {
+			return false
+		}
+	})
+	if (!stillCurrent) {
+		cancelWorkWaiter(first.minerAddress)
+		const result = await enqueue(() => executeGetWork(rawParams))
+		if (!result.status) recordWorkRejected(result.error)
+		return result
+	}
+
+	const wake = await waiter
+	if (wake === 'timeout' || wake === 'overflow') {
+		if (wake === 'timeout') recordLongPollTimeout()
+		return first
+	}
+
+	recordLongPollWake()
+	const result = await enqueue(() => executeGetWork(rawParams))
+	if (!result.status) recordWorkRejected(result.error)
+	return result
+}
 
 /**
  * Pilih subset transaksi yang BEBAS-GAP per-pengirim — diekspor agar
@@ -388,10 +533,7 @@ const executeGetWork = async (rawParams?: unknown): Promise<WorkResult> => {
 					'minerAddress required — kirim {minerAddress} (alamat penerima hadiah)',
 			}
 		}
-		const raw = provided.trim()
-		const minerAddress = /^NxC/i.test(raw)
-			? `NxC${raw.slice(3).toLowerCase()}`
-			: raw.toLowerCase()
+		const minerAddress = normalizeMinerAddress(provided)
 		if (!isValidAddress(minerAddress)) {
 			return {
 				status: false,
@@ -421,7 +563,15 @@ const executeGetWork = async (rawParams?: unknown): Promise<WorkResult> => {
 		const tip = (await getCurrentBlock()) as Block
 		const cacheKey = `${tip.block.header.hash}|${minerAddress}`
 		const cached = getLiveJobByCacheKey(cacheKey)
-		if (cached) return workResultFromJob(cached)
+		if (cached) {
+			recordJobReused({
+				jobId: cached.jobId,
+				height: cached.height,
+				difficulty: formatBits(cached.difficulty),
+				minerAddress: cached.minerAddress,
+			})
+			return workResultFromJob(cached)
+		}
 
 		// Sapuan keterjangkauan (G4, node-local): buang tx pool yang basi
 		// (`nonce < account.nonce`) atau tak lagi terjangkau SEBELUM template
@@ -475,10 +625,16 @@ const executeGetWork = async (rawParams?: unknown): Promise<WorkResult> => {
 			deleteJob(job.jobId)
 			return {
 				status: false,
-				error:
-					'Internal: job difficulty tidak sama dengan bits di payload PoW',
+				error: 'Internal: job difficulty tidak sama dengan bits di payload PoW',
 			}
 		}
+
+		recordJobCreated({
+			jobId: job.jobId,
+			height: job.height,
+			difficulty: formatBits(job.difficulty),
+			minerAddress: job.minerAddress,
+		})
 
 		logToConsole(
 			`Work ${job.jobId} → height ${job.height}, ` +
@@ -513,8 +669,15 @@ const executeGetWork = async (rawParams?: unknown): Promise<WorkResult> => {
  * cek tip → commit berjalan SATU per SATU dan tidak pernah berbarengan
  * dengan pembuatan snapshot di getWork.
  */
-export const submitWork = (rawParams?: unknown): Promise<SubmitResult> =>
-	enqueue(() => executeSubmit(rawParams))
+export const submitWork = async (
+	rawParams?: unknown,
+): Promise<SubmitResult> => {
+	recordSubmitRequest()
+	const result = await enqueue(() => executeSubmit(rawParams))
+	if (result.status) recordSubmitAccepted(result)
+	else recordSubmitRejected(result.error)
+	return result
+}
 
 const executeSubmit = async (rawParams?: unknown): Promise<SubmitResult> => {
 	try {
@@ -610,4 +773,64 @@ const executeSubmit = async (rawParams?: unknown): Promise<SubmitResult> => {
 			error: error instanceof Error ? error.message : 'Unknown error',
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// nex_reportMining — telemetry miner (hashrate), bukan konsensus
+// ---------------------------------------------------------------------------
+
+export interface MiningReportOk {
+	status: true
+}
+export interface MiningReportErr {
+	status: false
+	error: string
+}
+export type MiningReportResult = MiningReportOk | MiningReportErr
+
+/**
+ * Terima laporan hashrate/job dari miner. Hanya menyimpan angka di memori
+ * (`miningStats.ts`) — tidak menyentuh rantai, mempool, atau LevelDB. Miner
+ * boleh gagal melapor tanpa memengaruhi submit; ini murni observabilitas.
+ */
+export const reportMining = (rawParams?: unknown): MiningReportResult => {
+	const value = firstParam(rawParams)
+	if (value === null || typeof value !== 'object') {
+		return {
+			status: false,
+			error: 'Invalid params: expected {minerAddress, hashRate}',
+		}
+	}
+	const record = value as Record<string, unknown>
+	const provided = record.minerAddress
+	if (typeof provided !== 'string') {
+		return { status: false, error: 'minerAddress required' }
+	}
+	const minerAddress = normalizeMinerAddress(provided)
+	if (!isValidAddress(minerAddress)) {
+		return {
+			status: false,
+			error: `Invalid miner address: ${formatStr(provided)} (harus NxC + 40 hex)`,
+		}
+	}
+
+	const rawRate = record.hashRate
+	if (typeof rawRate !== 'number' || !Number.isFinite(rawRate) || rawRate < 0) {
+		return { status: false, error: 'hashRate must be a finite number >= 0' }
+	}
+
+	const rawHeight = record.height
+	const height =
+		typeof rawHeight === 'number' &&
+		Number.isSafeInteger(rawHeight) &&
+		rawHeight >= 0
+			? rawHeight
+			: null
+	const jobId =
+		typeof record.jobId === 'string' && record.jobId.length > 0
+			? record.jobId
+			: null
+
+	recordMinerTelemetry({ minerAddress, hashRate: rawRate, jobId, height })
+	return { status: true }
 }

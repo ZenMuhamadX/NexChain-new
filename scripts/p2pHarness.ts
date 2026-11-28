@@ -261,15 +261,30 @@ export const waitReady = async (node: NodeProcess): Promise<void> => {
  * dan di Windows itu membuat `rm` gagal dengan EBUSY.
  */
 export const stopNode = async (child: ChildProcess): Promise<void> => {
-	if (child.exitCode !== null) return
+	// Putuskan pipa juga: proses anak yang sudah keluar tetapi masih punya
+	// stdout/stderr terbuka menahan event loop gate (dan checkAll menunggu EOF).
+	const closePipes = (): void => {
+		child.stdout?.destroy()
+		child.stderr?.destroy()
+	}
+	if (child.exitCode !== null) {
+		closePipes()
+		return
+	}
 	await new Promise<void>((done) => {
-		const timer = setTimeout(done, 5000)
-		child.once('exit', () => {
-			clearTimeout(timer)
+		const onExit = (): void => {
+			clearTimeout(graceful)
+			clearTimeout(forceful)
 			done()
-		})
-		child.kill()
+		}
+		// SIGTERM bisa ditahan server HTTP Bun selama klien keep-alive masih
+		// terbuka — dan port belum terlepas saat node berikutnya di-spawn.
+		const graceful = setTimeout(() => child.kill('SIGKILL'), 2500)
+		const forceful = setTimeout(done, 6000)
+		child.once('exit', onExit)
+		child.kill('SIGTERM')
 	})
+	closePipes()
 }
 
 /** Hapus direktori sementara, dengan percobaan ulang untuk lock OS lambat. */

@@ -4,6 +4,7 @@ import type {
 	BlockResponse,
 	BlockState,
 	HistoryEntry,
+	MiningStats,
 	PeerSnapshot,
 	SyncStatus,
 	TransactionHistory,
@@ -84,6 +85,11 @@ export const rpc = {
 	getSyncStatus: () => client.request<SyncStatus>('nex_getSyncStatus'),
 
 	getPeerInfo: () => client.request<PeerSnapshot>('nex_getPeerInfo'),
+
+	// Statistik mining in-memory (job/submit/long-poll). Node lama tidak punya
+	// method ini — pemanggil harus menangani `undefined`/error seperti method
+	// observabilitas lain.
+	getMiningStats: () => client.request<MiningStats>('nex_getMiningStats'),
 
 	getTransactionsByAddress: async (
 		address: string,
