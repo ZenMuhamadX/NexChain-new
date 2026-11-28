@@ -1,100 +1,99 @@
-# Nexchain Core Integration/Staging
+# Nexchain Core
 
-## What is Nexchain Core?
+**A proof-of-work blockchain with Bitcoin-style mining and Ethereum-style accounts — plus a MetaMask gateway.**
 
-Nexchain is a new generation decentralized blockchain designed to provide a simple, secure, and transparent transaction platform. Nexchain Core connects to the Nex peer-to-peer network, allowing users to efficiently download and validate blocks and transactions.
+Nexchain Core is a node for a small proof-of-work blockchain. It combines two familiar ideas:
 
-### Key Features:
+- **Bitcoin-style consensus.** Blocks are not signed by anyone. Security comes from proof of work — SHA-256d over a canonical mining payload with a uint32 little-endian nonce in the final 4 bytes, compact `bits` difficulty — and an external miner performs the work via `nex_getWork` / `nex_submitWork`. The node verifies the work and the hash chain before accepting a block. The genesis reward is burned to an unrecoverable address (like Bitcoin's genesis).
 
-- **Decentralized Architecture:** Ensures security and transparency by distributing data across the network.
-- **Transaction Facilitation:** Supports fast and secure transaction processing.
-- **Wallet Integration:** Includes a built-in wallet for easy digital asset management.
-- **Graphical User Interface (GUI):** Offers a user-friendly interface as an additional option.
+- **Ethereum-style accounts.** Transactions are signed by their sender (secp256k1 / ECDSA) and state is kept per account (balance + nonce). It is account-based, not UTXO-based.
 
-## Devnet (Bitcoin-standard PoW)
+The node is **not EVM-compatible**: it has no EVM execution, no smart contracts, and no ERC-20 layer. To let people hold and move assets with a standard browser wallet such as MetaMask, this repository ships a **MetaMask gateway** (`apps/metamask-gateway/`) that translates between the `eth_*` JSON-RPC methods MetaMask speaks and the node's own JSON-RPC surface.
 
-Arsitektur mining mengikuti standar Bitcoin: **blok tidak ditandatangani siapa pun** — hanya transaksi yang ditandatangani (oleh pengirimnya). Node **tidak memiliki wallet** dan tidak pernah menghitung PoW sendiri:
+This README is deliberately plain-spoken: it explains what Nexchain is, what it is not, and how the pieces fit.
 
-- `bun run node:start` → node menyusun template blok, miner eksternal menerima job lewat `nex_getWork` (wajib mengirim `minerAddress`), mencari nonce, lalu mengirim solusi ke `nex_submitWork`.
-- Miner eksternal HANYA Rust (`apps/miner-rs/`, jauh lebih cepat: midstate SHA-256, multi-thread): `cd apps/miner-rs && cargo build --release`, lalu `target/release/nex-miner --address NxC…`. Dari root: `bun run miner:rs -- --address NxC…`. Detail: `apps/miner-rs/README.md`.
-- Integritas rantai diverifikasi lewat PoW + hash chain + merkle + struktur (lihat `src/core/consensus/verify/verifyIntegrity.ts`) — tanpa pemeriksaan signature blok.
+## What Nexchain is — and is not
 
-### Genesis (hardcoded, tanpa premine)
+**It is:**
 
-Blok genesis dikunci di kode (`src/core/block/genesis.ts`), deterministik, dan **tidak terhubung wallet mana pun** — reward 0 NXC dibayar ke **burned address** (tidak ada private key, seperti BTC genesis):
+- A proof-of-work chain with keyless external mining (the miner supplies a `minerAddress`; the coinbase pays it; the node never signs or mines itself).
+- An account-based chain with ECDSA-signed transactions and per-account balance/nonce state.
 
-- Nama jaringan: devnet · Chain ID: 2010 (`NEX_CHAIN_ID`, fallback bila env tidak diset)
-- Genesis hash: `000004ee01185c8ea128bc168336b34c9610a09e1be1afea9aa3d1e6d5580b05` · Nonce: 1019443
-- Burned address: `NxC0000000000000000000000000000000000000000`
-- Reward: 0 NXC · Timestamp: `2024-09-28T12:00:00Z` · Difficulty awal: 20 bits
+**It is not:**
 
-Verifikasi konstanta: `bun run genesis:check`. Pada boot, node menulis genesis dari kode bila DB kosong, dan **menolak start** bila genesis di DB berbeda hash dari konstanta (anti-fork/tamper).
+- An EVM chain. There is no EVM, no smart-contract execution, and no ERC-20 token standard.
+- A node with a built-in wallet. The node holds no keys; keys live in clients (the browser wallet vault, and MetaMask through the gateway).
 
-### Fork (jaringan benar-benar terpisah)
+## How the chain works
 
-1. Ubah `NEX_CHAIN_ID` di `.env` (atau konstanta `GENESIS_TIMESTAMP`/`GENESIS_MESSAGE` di `src/core/block/genesis.ts`).
-2. `bun run genesis:solve` → tempel `GENESIS_NONCE` & `GENESIS_HASH` ke `src/core/block/genesis.ts`.
-3. `bun run genesis:check` → pastikan valid, lalu reset direktori data (`NEX_DATA_DIR`, default `./data`) dan mulai node.
+### Consensus (Bitcoin-style PoW)
 
-Data devnet/test: dana uji dikirim lewat transaksi airdrop normal setelah genesis (bukan dari premine).
+- A block is a header, a list of transactions, and a hash linking it to the previous block.
+- `nex_getWork` returns an opaque lowercase-hex mining payload (built by `buildMiningPayload`); the miner writes the uint32 nonce into the final 4 bytes and computes SHA-256d. Difficulty is a compact `bits` value — an 8-digit hex string such as `"0x1e100000"` on JSON surfaces, quantized to 0.25-bit steps internally.
+- `nex_submitWork` sends the solved block; the node verifies work, structure, merkle root, rewards, and difficulty before committing.
 
-## Jaringan P2P (opsional, default MATI)
+### Accounts and transactions (Ethereum-style)
 
-Node dapat menyinkronkan rantai dari peer lain lewat TCP — gaya awal Bitcoin: **tanpa identitas, tanpa tanda tangan blok** (keamanan dari PoW + hash chain). P2P hanya menyala bila `NEX_P2P_ENABLED` diset:
+- Transactions are signed by the sender and carry the sender's nonce; balances are account state.
+- An address is 20 bytes. The MetaMask-style `0x…` form and the NexChain-style `NxC…` form encode the **same 20 bytes** — only the prefix differs. This byte-identity is what the gateway relies on.
 
-```bash
-NEX_P2P_ENABLED=1
-NEX_P2P_PEERS=127.0.0.1:30303
+### Node RPC
+
+- The node serves plain JSON-RPC at `POST /rpc`.
+- Write methods (`nex_sendTransaction`, `nex_sendRawTransaction`, `nex_getWork`, `nex_submitWork`, `nex_reportMining`) are Basic-Auth protected: they require `RPC_USER` / `RPC_PASSWORD` when set, are loopback-only when unset, and the node refuses to start on a non-loopback bind without them.
+
+## The MetaMask Gateway
+
+Because the node is not EVM-compatible, MetaMask cannot call it directly. The gateway is a separate process (`bun run bridge:start`) that sits between MetaMask and the node.
+
+```
+MetaMask (browser / mobile app) ──HTTPS──> Gateway (:8545) ──loopback + Basic Auth──> Node (:8000) ──> Chain
 ```
 
-- Bind default `127.0.0.1` (`NEX_P2P_BIND_HOST`). **P2P tidak punya autentikasi** — perlakukan bind non-loopback seperti membuka method tulis RPC (batasi lewat firewall).
-- Node yang baru menyambung otomatis mengejar rantai (`getblocks` → `inv` → `getdata` → `block`). **Reorg belum didukung**: blok hanya diterima bila tepat menempel ke tip lokal (`height === tip + 1` dan `previousBlockHash === tip.hash`).
-- Pertahanan peer jahat: batas ukuran pesan, batas peer, timeout handshake/idle, dan ban untuk pelanggaran konsensus (PoW/hash/struktur/merkle/hadiah/timestamp).
-- Variabel lengkap ada di `.env.example`; peta modul di `src/p2p/README.md`.
-- Uji: `bun run check:p2p` (offline), `bun run p2p:smoke` (dua node lokal), `bun run p2p:evil -- <skenario> --host 127.0.0.1 --port 30303`.
+- The gateway speaks `eth_*` to MetaMask and translates to the node's `nex_*` methods.
+- Read methods are forwarded to the corresponding node methods. The only write method forwarded is `eth_sendRawTransaction`; `nex_getWork`, `nex_submitWork`, `eth_sign`, and `personal_sign` are never forwarded.
+- **Registration:** MetaMask signs (via `personal_sign`) a one-time message carrying the chain ID and nonce; the gateway recovers the public key (EIP-191), checks the MetaMask account matches, and stores the `0x… ↔ NxC…` mapping. Without registration, balance queries return zero.
+- **Sending:** `eth_sendRawTransaction` accepts EIP-155 format (`v = recovery + 2 × chainId + 35`; chain ID 2010 → `v` 4055/4056), wraps it into a type-`0x03` payload, and the node recovers the sender via `ecrecover`, applies the value and gas conversions (wei → nexu, exact BigInt arithmetic, no rounding), and credits the 20-byte `to` address.
+
+- Two transaction hashes exist for the same transfer: MetaMask sees `keccak(raw)`, the node stores `sha256(0x03 ‖ raw)`.
+
+### Gateway limits
+
+- No EVM, no contracts, no ERC-20 — transfers are plain signed transactions.
+- The `to` field must be a 20-byte address; the receipt is always `status: 0x1`.
+- MetaMask has no standard RPC for transaction history, so use the block explorer to track transfers.
+
+## Quickstart
+
+```bash
+bun run node:start                       # node — JSON-RPC at POST /rpc (default :8000)
+bun run miner:rs -- --address NxC...    # external Rust miner (apps/miner-rs)
+bun run bridge:start                     # MetaMask gateway (default :8545)
+```
+
+- **Node:** serves JSON-RPC; writes are Basic-Auth protected; attempts to create the genesis block on an empty chain (deterministic constants, fail-closed on mismatch).
+- **Miner:** external Rust binary that pulls work via `nex_getWork` and submits solutions via `nex_submitWork`.
+- **Gateway:** bridges MetaMask (`eth_*`) to the node (`nex_*`).
+- **Explorers / wallets:** the Vite explorer (port 5173) and the MV3 wallet popup (port 5184) are separate packages that read the same chain.
+
+## Devnet facts
+
+- Network: devnet · Chain ID: 2010 (`NEX_CHAIN_ID`, fallback 2010)
+- Genesis hash: `00000fb55732e4b5d3149edc806d4be984ab316e11dbbb9fd9c699ba6a6f9aff` · Nonce: `323402`
+- Genesis timestamp: `2024-09-28T12:00:00Z` · Initial difficulty: 20 bits · Reward: 0 NXC (burned address `NxC000…0000`)
+- No premine; devnet funds are transferred through normal transactions after genesis (e.g. airdrops).
+
+## Status and honest boundaries
+
+- The chain is a normal proof-of-work chain, not a next-generation platform. It does not run smart contracts or dApps, and it is not EVM-compatible.
+- The MetaMask gateway makes ordinary wallets usable, but within its stated limits (no contracts, no history via MetaMask RPC, plain transfers only).
+- Optional P2P layer (`src/p2p/`) is off by default and provides gossip/chain-sync; consensus rules live in the core node.
+
+## Development and testing
+
+- Full gate suite: `bun run check:all` (offline → P2P → live → explorer phases; Husky pre-push runs it).
+- Individual gates include `check` (typecheck), `check:pow`, `check:tx`, `check:difficulty`, `check:mining`, `check:state`, `check:reorg`, `check:journal`, `check:log`, `check:p2p`, `check:rpc`, `check:metamask`, `check:ethTx`, `check:browser`, `check:wallet`, `genesis:check`.
 
 ## License
 
-Nexchain Core is released under the MIT license. For more information, please see the [LICENSE](LICENSE) file or visit the [Open Source Initiative](https://opensource.org/licenses/MIT).
-
-## Development Process
-
-The development of Nexchain Core follows a collaborative process, where contributors can submit pull requests (PR) for review. We encourage developers to maintain clear commit messages and provide comprehensive documentation for new features or changes introduced.
-
-### Key Steps in the Development Process:
-
-1. **Feature Development:** Developers implement new features or fixes.
-2. **Pull Request Submission:** Once development is complete, a pull request is created for review.
-3. **Code Review:** Other contributors review the code for quality, security, and adherence to project standards.
-4. **Testing:** The code must be thoroughly tested before merging.
-
-## Testing
-
-Testing and code review are crucial stages in our development cycle, as they help maintain the integrity and security of the Nexchain network. Given the high volume of pull requests, your patience and cooperation in testing others' submissions are greatly appreciated.
-
-### Gerbang otomatis sebelum push
-
-Satu perintah menjalankan seluruh gerbang repo: **`bun run check:all`**. Hook Husky `.husky/pre-push` memanggilnya, jadi push ke GitHub dibatalkan bila ada gerbang yang gagal.
-
-Fase (berurutan, berhenti pada kegagalan pertama):
-
-1. `offline` — `check` (tsc) + semua `check:*` + `wallet:check` + `genesis:check` (tanpa node).
-2. `p2p` — `p2p:smoke` (skrip ini menyalakan tiga node sendiri).
-3. `live` — miner Rust `--once` (tambang satu blok lalu keluar); runner menyalakan **satu node sementara** (data dir temp + port bebas, kredensial tulis kosong, P2P mati), jadi **tidak perlu menyalakan node manual**. Gate memakai binary `apps/miner-rs/target/release/nex-miner` yang **sudah dibuild**; bila belum ada, fase ini **dilewati dengan peringatan** (tidak ada gate yang memanggil `cargo`).
-4. `explorer` — `explorer smoke` memakai **node yang sudah ada** (URL dari `NEX_EXPLORER_RPC_URL`, atau `VITE_RPC_URL` di `explorer/.env`). Bila node tidak terjangkau atau bloknya < 5, fase ini **dilewati dengan peringatan** (bukan gagal).
-
-```bash
-bun run check:all                         # semua fase (dipakai hook)
-NEX_CHECK_FAST=1 bun run check:all        # hanya gerbang offline (push cepat)
-NEX_CHECK_PHASES=live bun run check:all   # hanya fase tertentu (debug)
-git push --no-verify                      # lewati hook sekali (HUSKY=0 juga bisa)
-```
-
-### Manual Quality Assurance (QA) Testing
-
-It is important for changes to be tested by individuals other than the original developer. This practice minimizes bias and helps catch potential issues early. For major or high-risk changes, please consider the following:
-
-- **Testing Plan:** Include a detailed testing plan in the pull request description, explaining how the changes should be tested.
-- **Documentation:** Document testing procedures, expected results, and potential edge cases to consider.
-
-By following these guidelines, we can ensure that Nexchain Core remains a secure and reliable platform for all users.
+Nexchain Core is released under the MIT license. See [LICENSE](LICENSE).
