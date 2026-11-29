@@ -13,6 +13,7 @@ const uiFiles = [
 	'src/ui/App.tsx',
 	'src/ui/screens.tsx',
 	'src/ui/SecretReveal.tsx',
+	'src/ui/TxStatusToast.tsx',
 	'src/ui/sheets.tsx',
 	'src/ui/Icon.tsx',
 	'src/shell/explorer.ts',
@@ -26,6 +27,7 @@ const css = read('src/ui/theme.css')
 const html = read('index.html')
 const manifest = read('public/manifest.json')
 const sheets = read('src/ui/sheets.tsx')
+const app = read('src/ui/App.tsx')
 const secretReveal = read('src/ui/SecretReveal.tsx')
 
 let pass = 0
@@ -289,6 +291,21 @@ ok(
 		sheets.includes('onAnimationEnd={exit.finish}') &&
 		!sheets.includes('onClick={onClose}') &&
 		!sheets.includes("if (event.key === 'Escape') onClose()"),
+)
+
+ok(
+	'sent tx shows an in-wallet toast that polls for confirmation',
+	read('src/ui/TxStatusToast.tsx').includes('role="status"') &&
+		read('src/ui/TxStatusToast.tsx').includes('aria-live="polite"') &&
+		read('src/ui/TxStatusToast.tsx').includes('Sent, awaiting confirmation') &&
+		read('src/ui/TxStatusToast.tsx').includes('Transaction confirmed') &&
+		app.includes('window.setInterval(') &&
+		app.includes('}, 5000)') &&
+		app.includes('A failed poll is not a confirmation.') &&
+		css.includes('.tx-toast-spinner') &&
+		/\.tx-toast-spinner\s*\{[^}]*transform-origin:\s*center/s.test(css) &&
+		css.includes('@keyframes spin-loop') &&
+		!source.includes('new Notification'),
 )
 
 console.log(`\n${pass} OK / ${fail} FAIL`)

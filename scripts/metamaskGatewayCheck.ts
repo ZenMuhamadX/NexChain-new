@@ -133,6 +133,29 @@ ok(
 	serverSource.indexOf("app.set('trust proxy', 'loopback')") <
 		serverSource.indexOf('rateLimit('),
 )
+ok(
+	'log RPC menyertakan identitas klien dan id request',
+	serverSource.includes("req.get('user-agent')") &&
+		serverSource.includes('clientContext(req)') &&
+		serverSource.includes('req#${requestId} IN'),
+)
+ok(
+	'error node memakai -32000, method tak ada memakai -32601',
+	serverSource.includes('class RpcError') &&
+		serverSource.includes('new RpcError(result?.error') &&
+		serverSource.includes('tidak tersedia di gateway`, -32601') &&
+		serverSource.includes('rpcErrorBody(error)'),
+)
+ok(
+	'satu entry batch gagal tidak menggugurkan seluruh response',
+	serverSource.includes('body.map(async (entry: any) => {') &&
+		serverSource.indexOf('error: rpcErrorBody(error)') <
+			serverSource.indexOf("app.post('/rpc'") + 4000,
+)
+ok(
+	'rate limit dicatat dan dibalas JSON-RPC',
+	serverSource.includes("'RATE-LIMIT'") && serverSource.includes('code: -32005'),
+)
 const directAddressLookups =
 	serverSource.match(/ethToNexAddress\(asString\(params, 0\)\)/g) ?? []
 ok(

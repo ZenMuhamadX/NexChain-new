@@ -41,6 +41,7 @@ import {
 	type PrepareResult,
 	type SubmitResult,
 } from './sheets'
+import { TxStatusToast } from './TxStatusToast'
 import './theme.css'
 
 type Phase = 'loading' | 'welcome' | 'setup' | 'import' | 'unlock' | 'ready'
@@ -66,6 +67,8 @@ export const App = () => {
 	})
 	const [loadingMore, setLoadingMore] = useState(false)
 	const [loadMoreError, setLoadMoreError] = useState<string>()
+	const [watched, setWatched] = useState<string[]>([])
+	const [confirmedHash, setConfirmedHash] = useState<string>()
 
 	const address = info?.address
 
@@ -118,6 +121,17 @@ export const App = () => {
 		}
 		if (activityResult.status === 'fulfilled') {
 			setActivity({ data: activityResult.value, loading: false })
+			const mine = activityResult.value.rows
+				.filter(
+					(row) =>
+						row.pending &&
+						row.tx.from === address &&
+						typeof row.tx.txHash === 'string',
+				)
+				.map((row) => row.tx.txHash as string)
+			if (mine.length > 0) {
+				setWatched((current) => [...new Set([...current, ...mine])])
+			}
 		} else {
 			setActivity({
 				error: errorMessage(activityResult.reason),
@@ -176,6 +190,46 @@ export const App = () => {
 		void refresh()
 	}, [phase, refresh])
 
+	// The node has no push channel: a short poll is the only confirmation signal.
+	useEffect(() => {
+		if (phase !== 'ready' || !address || watched.length === 0) return
+		let alive = true
+		let inFlight = false
+		const timer = window.setInterval(() => {
+			if (inFlight || document.visibilityState !== 'visible') return
+			inFlight = true
+			void (async () => {
+				try {
+					const page = await fetchActivityPage(address)
+					if (!alive) return
+					const confirmed = watched.filter((hash) =>
+						page.rows.some((row) => !row.pending && row.tx.txHash === hash),
+					)
+					if (confirmed.length === 0) return
+					setWatched((current) =>
+						current.filter((hash) => !confirmed.includes(hash)),
+					)
+					setConfirmedHash(confirmed[0])
+					void refresh()
+				} catch {
+					// A failed poll is not a confirmation.
+				} finally {
+					inFlight = false
+				}
+			})()
+		}, 5000)
+		return () => {
+			alive = false
+			window.clearInterval(timer)
+		}
+	}, [phase, address, watched, refresh])
+
+	useEffect(() => {
+		if (!confirmedHash) return
+		const timer = window.setTimeout(() => setConfirmedHash(undefined), 2800)
+		return () => window.clearTimeout(timer)
+	}, [confirmedHash])
+
 	const startCreate = () => {
 		setPendingMnemonic(genRandomMnemonic())
 		setPhase('setup')
@@ -233,9 +287,11 @@ export const App = () => {
 			if (!result.status) {
 				return { error: result.error ?? 'The node rejected the transaction.' }
 			}
+			const hash = result.txHash ?? txHashOf(builtTx) ?? ''
+			if (hash) setWatched((current) => [...new Set([...current, hash])])
 			setBuiltTx(undefined)
 			await refresh()
-			return { txHash: result.txHash ?? txHashOf(builtTx) ?? '' }
+			return { txHash: hash }
 		} catch (caught) {
 			return { error: errorMessage(caught) }
 		}
@@ -362,6 +418,12 @@ export const App = () => {
 							) : null}
 						</div>
 						<NavBar route={route} onNavigate={setRoute} />
+						{watched.length > 0 || confirmedHash ? (
+							<TxStatusToast
+								txHash={confirmedHash ?? watched[0]}
+								confirmed={Boolean(confirmedHash)}
+							/>
+						) : null}
 					</>
 				) : null}
 				{sheet && info ? (

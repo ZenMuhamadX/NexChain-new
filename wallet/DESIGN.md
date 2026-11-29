@@ -75,6 +75,12 @@ uses a refresh icon that makes one 560ms turn on each press. Every row with a
 txHash gets an external-link icon that opens `/tx/<hash>`, pending rows included.
 Sent uses a right arrow and incoming rows a left arrow.
 All explorer links open in a new tab with `noopener noreferrer`.
+A sent transaction shows an in-wallet toast reading `Sent, awaiting confirmation`
+with a spinning icon. The wallet polls the node every five seconds while any tx is
+watched; once the hash moves into confirmed history the icon becomes a check,
+the text reads `Transaction confirmed`, and the toast dismisses itself after 2.8s.
+Pending txs are re-discovered from the node on boot, so closing the popup does not
+lose the watch. No OS notification or service worker is involved.
 History loads one page at a time (25 rows): a `Page x of y` caption and a `Load
 more` button append the next page, and pending rows appear only on the first page.
 The Settings `Explorer URL` field overrides the default public explorer

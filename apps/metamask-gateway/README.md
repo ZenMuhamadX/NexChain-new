@@ -37,6 +37,10 @@ resolve ke `::1` lebih dulu). Cloudflare Tunnel menyisipkan `X-Forwarded-For`;
 gateway memakai `trust proxy = loopback` supaya rate-limit memakai IP asli dan
 tidak mencetak `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR`.
 
+## Log
+
+Tiap request `/rpc` dicatat sebagai `req#N IN <ip | User-Agent | Origin> <method>` lalu `req#N <method> <params> → <result> (ms)`. Ini yang dipakai untuk membedakan request MetaMask iOS dari ekstensi Chrome. Penolakan node dibalas `-32000` dengan pesan aslinya, method yang tidak ada `-32601`, rate limit `-32005`. Baris `HASH-MAP miss` berarti terjemahan `0x… ↔ TxC…` tidak ditemukan dan lookup jatuh ke fallback.
+
 ## Identitas akun
 
 20 byte alamat adalah identitas ledger. `0x…` (MetaMask) dan `NxC…` (NexChain)

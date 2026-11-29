@@ -37,6 +37,41 @@ import { uint8ToBase64 } from 'src/core/encoding/hex/base64/uint8ToBase64'
 
 const PORT = Number(process.env.METAMASK_GATEWAY_PORT ?? 8545)
 const GAS_LIMIT_HEX = '0x5208' // 21000 — prototype, belum ada EVM
+
+const logRpc = (...parts: unknown[]): void =>
+	console.log(`[${new Date().toISOString()}]`, ...parts)
+
+const brief = (value: unknown): string => {
+	let text: string
+	try {
+		text = JSON.stringify(value) ?? String(value)
+	} catch {
+		text = String(value)
+	}
+	return text.length > 240 ? `${text.slice(0, 240)}…` : text
+}
+
+const clientContext = (req: express.Request): string =>
+	[req.ip, req.get('user-agent')?.slice(0, 120), req.get('origin')]
+		.filter(Boolean)
+		.join(' | ')
+
+// -32601 hanya untuk method yang memang tidak ada di gateway. Penolakan node
+// dan error internal harus memakai -32000 supaya MetaMask menampilkan pesannya.
+class RpcError extends Error {
+	constructor(
+		message: string,
+		readonly code: number = -32000,
+	) {
+		super(message)
+	}
+}
+
+const rpcErrorBody = (error: unknown): { code: number; message: string } => ({
+	code: error instanceof RpcError ? error.code : -32000,
+	message: error instanceof Error ? error.message : 'RPC error',
+})
+
 console.log(
 	`Gateway → node: ${process.env.NEX_RPC_URL ?? '(default 127.0.0.1:8000)'} ` +
 		`(auth: ${process.env.RPC_USER && process.env.RPC_PASSWORD ? 'Basic' : 'none'})`,
@@ -60,6 +95,14 @@ app.use(
 		limit: 300,
 		standardHeaders: 'draft-7',
 		legacyHeaders: false,
+		handler: (req, res, _next, options) => {
+			logRpc('RATE-LIMIT', clientContext(req), options.message)
+			res.status(429).json({
+				jsonrpc: '2.0',
+				id: null,
+				error: { code: -32005, message: options.message },
+			})
+		},
 	}),
 )
 app.use(express.json({ limit: '256kb' }))
@@ -100,8 +143,11 @@ interface EthTx {
 const displayEthAddress = (nex: string): string =>
 	getEthForNex(nex) ?? nexToEthAddress(nex)
 
-const lookupHash = (hash: string): string =>
-	getNexHashForEth(hash) ?? toNexHash(hash)
+const lookupHash = (hash: string): string => {
+	const mapped = getNexHashForEth(hash)
+	if (!mapped) logRpc('HASH-MAP miss', brief(hash))
+	return mapped ?? toNexHash(hash)
+}
 
 const toEthTx = (record: any): EthTx => {
 	const meta = record.metadata as
@@ -257,38 +303,27 @@ const handleRpc = async (method: string, params: unknown): Promise<any> => {
 				uint8ToBase64(payload),
 			])
 			if (!result?.status)
-				throw new Error(result?.error ?? 'transaksi ditolak node')
+				throw new RpcError(result?.error ?? 'transaksi ditolak node')
 			setTxHashMapping(hashes.eth, hashes.nex)
 			return hashes.eth
 		}
 		default:
 			// JANGAN pernah fallback meneruskan method ke node: itu yang
 			// membuka jalur nex_getWork/nex_submitWork ke publik.
-			throw new Error(`method ${method} tidak tersedia di gateway`)
+			throw new RpcError(`method ${method} tidak tersedia di gateway`, -32601)
 	}
-}
-
-const logRpc = (...parts: unknown[]): void =>
-	console.log(`[${new Date().toISOString()}]`, ...parts)
-
-const brief = (value: unknown): string => {
-	let text: string
-	try {
-		text = JSON.stringify(value) ?? String(value)
-	} catch {
-		text = String(value)
-	}
-	return text.length > 240 ? `${text.slice(0, 240)}…` : text
 }
 
 const handleRpcLogged = async (
 	method: string,
 	params: unknown,
+	requestId: string,
 ): Promise<any> => {
 	const started = Date.now()
 	try {
 		const result = await handleRpc(method, params)
 		logRpc(
+			`req#${requestId}`,
 			method,
 			brief(params),
 			'→',
@@ -298,6 +333,7 @@ const handleRpcLogged = async (
 		return result
 	} catch (error) {
 		logRpc(
+			`req#${requestId}`,
 			method,
 			brief(params),
 			'→ ERROR',
@@ -341,19 +377,43 @@ app.post('/bridge/register', (req, res) => {
 	}
 })
 
+let rpcSeq = 0
+
 app.post('/rpc', async (req, res) => {
 	const body = req.body
 	if (!body || typeof body !== 'object') {
 		res.status(400).json({ error: 'request JSON-RPC tidak valid' })
 		return
 	}
+	const requestId = String(++rpcSeq)
+	logRpc(
+		`req#${requestId} IN`,
+		clientContext(req),
+		Array.isArray(body)
+			? body.map((entry: any) => entry?.method).join(',')
+			: body.method,
+	)
 	if (Array.isArray(body)) {
 		const responses = await Promise.all(
-			body.map(async (entry: any) => ({
-				jsonrpc: '2.0',
-				id: entry?.id ?? null,
-				result: await handleRpcLogged(entry?.method, entry?.params),
-			})),
+			body.map(async (entry: any) => {
+				try {
+					return {
+						jsonrpc: '2.0',
+						id: entry?.id ?? null,
+						result: await handleRpcLogged(
+							entry?.method,
+							entry?.params,
+							`${requestId}/${entry?.id ?? '?'}`,
+						),
+					}
+				} catch (error) {
+					return {
+						jsonrpc: '2.0',
+						id: entry?.id ?? null,
+						error: rpcErrorBody(error),
+					}
+				}
+			}),
 		)
 		res.json(responses)
 		return
@@ -362,16 +422,13 @@ app.post('/rpc', async (req, res) => {
 		res.json({
 			jsonrpc: '2.0',
 			id: body.id ?? null,
-			result: await handleRpcLogged(body.method, body.params),
+			result: await handleRpcLogged(body.method, body.params, requestId),
 		})
 	} catch (error) {
 		res.json({
 			jsonrpc: '2.0',
 			id: body.id ?? null,
-			error: {
-				code: -32601,
-				message: error instanceof Error ? error.message : 'RPC error',
-			},
+			error: rpcErrorBody(error),
 		})
 	}
 })

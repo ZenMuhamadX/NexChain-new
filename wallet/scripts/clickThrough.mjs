@@ -30,6 +30,7 @@ export default async (page) => {
 		incoming: index === 1,
 	}))
 	let rpcCalls = 0
+	let submittedConfirmed = false
 	const activityPages = []
 	const ACCOUNT = {
 		address: '',
@@ -52,14 +53,23 @@ export default async (page) => {
 				const page = Number(params.page) || 1
 				activityPages.push(page)
 				const start = (page - 1) * 2
+				const history = HISTORY.slice(start, start + 2).map((tx) => ({
+					txHash: tx.txHash,
+					amount: tx.amount,
+					from: tx.incoming ? RECEIVER : String(params.address),
+					receiver: tx.incoming ? String(params.address) : RECEIVER,
+				}))
+				if (submittedConfirmed && page === 1) {
+					history.unshift({
+						txHash: TX_HASH,
+						amount: 5,
+						from: String(params.address),
+						receiver: RECEIVER,
+					})
+				}
 				result = {
 					count: HISTORY.length,
-					history: HISTORY.slice(start, start + 2).map((tx) => ({
-						txHash: tx.txHash,
-						amount: tx.amount,
-						from: tx.incoming ? RECEIVER : String(params.address),
-						receiver: tx.incoming ? String(params.address) : RECEIVER,
-					})),
+					history,
 					page,
 					pageSize: 2,
 					totalPages: 2,
@@ -67,14 +77,16 @@ export default async (page) => {
 				break
 			}
 			case 'nex_getPendingByAddress':
-				result = [
-					{
-						txHash: PENDING_HASH,
-						amount: 5,
-						from: String(params),
-						receiver: RECEIVER,
-					},
-				]
+				result = submittedConfirmed
+					? []
+					: [
+							{
+								txHash: PENDING_HASH,
+								amount: 5,
+								from: RECEIVER,
+								receiver: String(params),
+							},
+						]
 				break
 			case 'nex_getNextNonce':
 				result = 0
@@ -327,6 +339,71 @@ export default async (page) => {
 		{ timeout: 3000 },
 	)
 	record('Both check strokes finish fully drawn', true)
+
+	const toast = page.locator('.tx-toast')
+	await toast.waitFor({ timeout: 5000 })
+	const pendingToast = {
+		text: await toast.innerText(),
+		spinner: await toast.locator('.tx-toast-spinner').count(),
+		role: await toast.getAttribute('role'),
+	}
+	record(
+		'Sent tx shows an in-wallet pending toast',
+		pendingToast.text.includes('Sent, awaiting confirmation') &&
+			pendingToast.text.includes('TxCbb') &&
+			pendingToast.spinner === 1 &&
+			pendingToast.role === 'status',
+		JSON.stringify(pendingToast),
+	)
+	const spinName = await toast
+		.locator('.tx-toast-spinner')
+		.evaluate((el) => getComputedStyle(el).animationName)
+	record('Pending toast spinner loops', spinName === 'spin-loop', spinName)
+	const spinCenters = []
+	for (let i = 0; i < 4; i++) {
+		await page.waitForTimeout(120)
+		spinCenters.push(
+			await toast.locator('.tx-toast-mark svg g').evaluate((el) => {
+				const box = el.getBoundingClientRect()
+				return [
+					Math.round(box.x + box.width / 2),
+					Math.round(box.y + box.height / 2),
+				]
+			}),
+		)
+	}
+	record(
+		'Spinner rotates around the badge centre',
+		spinCenters.every(
+			([x, y]) => x === spinCenters[0][0] && y === spinCenters[0][1],
+		),
+		JSON.stringify(spinCenters),
+	)
+
+	submittedConfirmed = true
+	await page.waitForFunction(
+		() =>
+			document
+				.querySelector('.tx-toast')
+				?.textContent?.includes('Transaction confirmed'),
+		null,
+		{ timeout: 15000 },
+	)
+	const confirmedToast = {
+		text: await toast.innerText(),
+		spinner: await toast.locator('.tx-toast-spinner').count(),
+		checks: await toast.locator('.tx-toast-mark svg path').count(),
+	}
+	record(
+		'Confirmation swaps the spinner for a check',
+		confirmedToast.text.includes('Transaction confirmed') &&
+			confirmedToast.spinner === 0 &&
+			confirmedToast.checks === 2,
+		JSON.stringify(confirmedToast),
+	)
+	await toast.waitFor({ state: 'detached', timeout: 5000 })
+	record('Confirmed toast dismisses itself', true)
+
 	await page.getByRole('button', { name: 'Done' }).click()
 	await page.waitForFunction(
 		() => {
