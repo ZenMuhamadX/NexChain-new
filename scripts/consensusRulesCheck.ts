@@ -215,6 +215,7 @@ const makeRewardBlock = (): Block =>
 			difficulty: 20,
 			hashingAlgorithm: 'SHA256',
 			stateRoot: EMPTY_STATE_ROOT,
+			salt: '0'.repeat(16),
 		},
 		height: HEIGHT,
 		size: 1,

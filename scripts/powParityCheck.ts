@@ -17,7 +17,7 @@
  *   - kesesuaian dengan rujukan eksternal: Bitcoin genesis header 80 byte —
  *     `sha256d` harus menghasilkan digest yang sama dengan Bitcoin;
  *   - `sha256()` biasa TIDAK berubah (regresi: txHash/merkleRoot/address);
- *   - status: byte 126 payload adalah enum (`1=confirmed`, `2=pending`),
+ *   - status: byte 134 payload adalah enum (`1=confirmed`, `2=pending`),
  *     TIDAK sama dengan `status: true` boolean di RPC;
  *   - `targetBlockTimeMs` metadata tidak pernah masuk payload.
  *
@@ -83,26 +83,8 @@ const payloadHex = toHex(payload)
 // ---------------------------------------------------------------------------
 
 const NONCES = [
-	0,
-	1,
-	2,
-	9,
-	10,
-	11,
-	99,
-	100,
-	101,
-	255,
-	256,
-	999,
-	1000,
-	65_535,
-	65_536,
-	999_999,
-	1_000_000,
-	2_147_483_647,
-	2_147_483_648,
-	4_294_967_294,
+	0, 1, 2, 9, 10, 11, 99, 100, 101, 255, 256, 999, 1000, 65_535, 65_536,
+	999_999, 1_000_000, 2_147_483_647, 2_147_483_648, 4_294_967_294,
 	4_294_967_295,
 ]
 
@@ -149,9 +131,18 @@ console.log('paritas PowHasher vs hashWithNonce (payload byte kanonik)\n')
 
 {
 	const hasher = createPowHasher(payload)
-	ok('nonce -1 ditolak', throws(() => hasher.hash(-1)))
-	ok('nonce 1.5 ditolak', throws(() => hasher.hash(1.5)))
-	ok('nonce 2^32 ditolak', throws(() => hasher.hash(POW_NONCE_MAX + 1)))
+	ok(
+		'nonce -1 ditolak',
+		throws(() => hasher.hash(-1)),
+	)
+	ok(
+		'nonce 1.5 ditolak',
+		throws(() => hasher.hash(1.5)),
+	)
+	ok(
+		'nonce 2^32 ditolak',
+		throws(() => hasher.hash(POW_NONCE_MAX + 1)),
+	)
 	ok(
 		'nonce MAX_SAFE_INTEGER ditolak',
 		throws(() => hashWithNonce(payload, Number.MAX_SAFE_INTEGER)),
@@ -192,10 +183,14 @@ console.log('paritas PowHasher vs hashWithNonce (payload byte kanonik)\n')
 		throws(() => createPowHasher(payloadHex.slice(0, -2) + 'zz')),
 	)
 	ok(
-		'layout tetap: 193 byte tetap + extraData + 4 nonce',
-		payload.length === miningPayloadLength(payload.length - POW_PAYLOAD_FIXED_BYTES - 4),
+		'layout tetap: 201 byte tetap + extraData + 4 nonce',
+		payload.length ===
+			miningPayloadLength(payload.length - POW_PAYLOAD_FIXED_BYTES - 4),
 	)
-	ok('magic NXM1', new DataView(payload.buffer).getUint32(0, true) === POW_PAYLOAD_MAGIC)
+	ok(
+		'magic NXM1',
+		new DataView(payload.buffer).getUint32(0, true) === POW_PAYLOAD_MAGIC,
+	)
 }
 
 // ---------------------------------------------------------------------------
@@ -213,7 +208,10 @@ console.log('paritas PowHasher vs hashWithNonce (payload byte kanonik)\n')
 	const digest = sha256d(header)
 	const reversed = toHex(
 		Uint8Array.from(
-			digest.match(/../g)!.map((b) => parseInt(b, 16)).reverse(),
+			digest
+				.match(/../g)!
+				.map((b) => parseInt(b, 16))
+				.reverse(),
 		),
 	)
 	ok('panjang header Bitcoin 80 byte', header.length === 80)
@@ -253,17 +251,18 @@ console.log('paritas PowHasher vs hashWithNonce (payload byte kanonik)\n')
 {
 	const confirmed = buildMiningPayload(buildGenesisBlock())
 	const statusByte = (bytes: Uint8Array): number =>
-		new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint8(
-			126,
-		)
-	ok('status confirmed → byte 126 = 1', statusByte(confirmed) === 1)
+		new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint8(134)
+	ok('status confirmed → byte 134 = 1', statusByte(confirmed) === 1)
 
 	const template = buildGenesisBlock().block
 	const pending = new Block({
 		...template,
 		status: 'pending',
 	})
-	ok('status pending → byte 126 = 2', statusByte(buildMiningPayload(pending)) === 2)
+	ok(
+		'status pending → byte 134 = 2',
+		statusByte(buildMiningPayload(pending)) === 2,
+	)
 
 	// Metadata RPC `status` tetap boolean `true` — nilai yang berbeda dari
 	// enum byte 1. Kalau keduanya disamakan, klien bisa salah menafsirkan.
@@ -293,14 +292,14 @@ console.log('paritas PowHasher vs hashWithNonce (payload byte kanonik)\n')
 		toHex(buildMiningPayload(withMeta)) === payloadHex,
 	)
 	ok(
-		'panjang payload = 197 + extraData',
+		'panjang payload = 205 + extraData',
 		payload.length ===
 			miningPayloadLength(
 				new DataView(
 					payload.buffer,
 					payload.byteOffset,
 					payload.byteLength,
-				).getUint16(191, true),
+				).getUint16(199, true),
 			),
 	)
 }
@@ -312,9 +311,7 @@ console.log('paritas PowHasher vs hashWithNonce (payload byte kanonik)\n')
 {
 	const h1 = createPowHasher(payload)
 	const h2 = createPowHasher(
-		buildMiningPayload(
-			new Block({ ...buildGenesisBlock().block, height: 7 }),
-		),
+		buildMiningPayload(new Block({ ...buildGenesisBlock().block, height: 7 })),
 	)
 	let okInterleave = true
 	for (const nonce of [7, 8, 12345, 0, 999999]) {

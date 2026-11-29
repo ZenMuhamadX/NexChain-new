@@ -83,7 +83,9 @@ const preimage = (chainId: number, amount = value): Uint8Array =>
 	])
 
 const buildRaw = (chainId: number, amount = value): Uint8Array => {
-	const digest = new Uint8Array(Buffer.from(keccak256(preimage(chainId, amount)), 'hex'))
+	const digest = new Uint8Array(
+		Buffer.from(keccak256(preimage(chainId, amount)), 'hex'),
+	)
 	const sig = ec.sign(digest, key, { canonical: true })
 	const v = (sig.recoveryParam ?? 0) + chainId * 2 + 35
 	return rlpEncode([
@@ -137,9 +139,7 @@ ok(
 )
 ok(
 	'RLP bukan 9 item ditolak',
-	throws(() =>
-		decodeTxPayload(new Uint8Array([ETH_TX_TYPE, 0xc0])),
-	),
+	throws(() => decodeTxPayload(new Uint8Array([ETH_TX_TYPE, 0xc0]))),
 )
 const order = BigInt(`0x${ec.curve.n.toString(16)}`)
 const sig = ec.sign(
@@ -156,17 +156,17 @@ const highRaw = rlpEncode([
 	to,
 	bigBytes(value),
 	new Uint8Array(0),
-	numberToBytes(
-		(sig.recoveryParam ?? 0) + CHAIN_ID * 2 + 35 + 1,
-		'v',
-	),
+	numberToBytes((sig.recoveryParam ?? 0) + CHAIN_ID * 2 + 35 + 1, 'v'),
 	new Uint8Array(Buffer.from(sig.r.toString(16, 64), 'hex')),
 	new Uint8Array(Buffer.from(highS, 'hex')),
 ])
 const highPayload = new Uint8Array(highRaw.length + 1)
 highPayload[0] = ETH_TX_TYPE
 highPayload.set(highRaw, 1)
-ok('high-S (EIP-2) ditolak', !(await validateTransactionSignature(decodeTxPayload(highPayload))))
+ok(
+	'high-S (EIP-2) ditolak',
+	!(await validateTransactionSignature(decodeTxPayload(highPayload))),
+)
 
 console.log('GROUP 3 — nilai wei besar (MetaMask 18 desimal):')
 for (const [label, wei, nexu] of [
@@ -201,7 +201,10 @@ console.log('GROUP 4 — skema Joi untuk field tx 0x03:')
 const joiError = (value: unknown): string | undefined =>
 	txInterfaceValidator.validate(value).error?.message
 ok('tx 0x03 lengkap diterima', joiError(tx) === undefined, joiError(tx))
-ok('raw wajib untuk tipe 0x03', joiError({ ...tx, raw: undefined }) !== undefined)
+ok(
+	'raw wajib untuk tipe 0x03',
+	joiError({ ...tx, raw: undefined }) !== undefined,
+)
 ok('tipe asing ditolak', joiError({ ...tx, type: 0x04 }) !== undefined)
 ok(
 	'raw dilarang untuk tipe 0x02',
@@ -219,6 +222,7 @@ const ethBlock = new Block({
 		version: '1',
 		difficulty: 20,
 		stateRoot: 'b'.repeat(64),
+		salt: '0'.repeat(16),
 	},
 	height: 1,
 	chainId: CHAIN_ID,

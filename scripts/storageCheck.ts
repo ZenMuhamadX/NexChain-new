@@ -240,6 +240,7 @@ const fixtureBlock = (hash: string, height: number, prev: string): Block =>
 			difficulty: 20,
 			hashingAlgorithm: 'SHA256',
 			stateRoot: EMPTY_STATE_ROOT,
+			salt: '0'.repeat(16),
 		},
 		height,
 		size: 1,

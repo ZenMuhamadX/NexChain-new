@@ -53,6 +53,12 @@ export const GENESIS_REWARD_NEX = 0
 export const GENESIS_COINBASE_RECEIVER = `NxC${'0'.repeat(40)}`
 export const GENESIS_COINBASE_MESSAGE = 'Genesis Block Reward'
 export const GENESIS_MESSAGE = 'NexChain Devnet Genesis — Bitcoin-style PoW'
+/**
+ * Genesis tidak punya "job", tapi tetap wajib menyediakan salt agar payload
+ * layout 3 bisa direkonstruksi. Konstanta nol dipilih supaya genesis
+ * deterministik (tidak berubah tiap boot).
+ */
+export const GENESIS_SALT = '0'.repeat(16)
 
 /**
  * Nonce & hash hasil solve (chain id 2010). Jangan diubah tanpa re-solve.
@@ -82,10 +88,13 @@ export const GENESIS_MESSAGE = 'NexChain Devnet Genesis — Bitcoin-style PoW'
  *     (`buildMiningPayload`, magic `NXM1`), hashing `SHA256` → `SHA256D`,
  *     version 0.1.0 → 0.2.0 → nonce & hash di-re-solve (data dir wajib
  *     direset; genesis lama bukan jaringan ini).
+ *   - fork `job-salt`: 8 byte salt per-job masuk preimage (layout 3), blok
+ *     produksi memakai salt acak, genesis memakai `GENESIS_SALT` nol →
+ *     nonce & hash di-re-solve lagi (data dir wajib direset).
  */
-export const GENESIS_NONCE = 323402
+export const GENESIS_NONCE = 1044645
 export const GENESIS_HASH =
-	'00000fb55732e4b5d3149edc806d4be984ab316e11dbbb9fd9c699ba6a6f9aff'
+	'000009bb2c6b3eff7ba2c3bf5988346b9542f9e1a63091d60b3c2f06ca9f27a6'
 
 /**
  * Susun blok genesis sesuai konstanta. Murni & deterministik — tidak
@@ -109,6 +118,7 @@ export const buildGenesisBlock = (): Block => {
 			// ditulis, jadi root-nya root-kosong (`state/root.ts`). Replay
 			// membandingkan ini, sehingga leaf liar di DB genesis terdeteksi.
 			stateRoot: EMPTY_STATE_ROOT,
+			salt: GENESIS_SALT,
 		},
 		blockReward: reward,
 		totalTransactionFees: 0,

@@ -34,6 +34,8 @@ export interface BlockHeader {
 	 * Opsional supaya explorer tetap jalan di node pra-v0.1.
 	 */
 	stateRoot?: string
+	/** Layout 3: 8 byte salt per-job (16 hex) — ikut preimage PoW. */
+	salt?: string
 }
 
 /** Hadiah blok. `amount` = blockReward + Σ fee = `totalReward`. */

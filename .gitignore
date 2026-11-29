@@ -48,6 +48,7 @@ data-e2e-test/
 
 # Catatan kerja internal asisten — bukan bagian dari proyek.
 .workbuddy-ai/
+.slim/deepwork/
 
 # Artefak tool (snapshot halaman Playwright) dan eksplorasi desain explorer.
 explorer/.playwright-mcp/

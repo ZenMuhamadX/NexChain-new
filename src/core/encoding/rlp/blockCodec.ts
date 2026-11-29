@@ -29,7 +29,7 @@
  * Urutan list — KONTRAK, jangan diubah tanpa menaikkan versi protokol:
  *
  *     0  header: [ previousBlockHash, timestamp, hash, nonce,
- *                  version, difficulty, hashingAlgorithm, stateRoot ]
+ *                  version, difficulty, hashingAlgorithm, stateRoot, salt ]
  *     1  height
  *     2  size                  (float64 8 byte — `size` = jumlah byte payload tx)
  *     3  totalTransactionFees  (uint WAJIB)
@@ -92,7 +92,7 @@ const LABEL = 'blockCodec'
 
 /** Panjang list di tiap tingkat — bagian dari kontrak. */
 const BLOCK_ITEM_COUNT = 13
-const HEADER_ITEM_COUNT = 8
+const HEADER_ITEM_COUNT = 9
 const COINBASE_ITEM_COUNT = 3
 const METADATA_ITEM_COUNT = 3
 
@@ -146,6 +146,15 @@ export const blockToRlpList = (block: blockStruct): RlpInput[] => {
 		// Komitmen state (32 byte). Wajib: blok tanpa `stateRoot` berarti
 		// dibuat sebelum v0.1 dan TIDAK boleh menyamar sebagai blok baru.
 		hexToBytes(block.header.stateRoot),
+		// Salt PoW 8 byte. Wajib: tanpa ini verifikator tidak bisa menyusun
+		// ulang preimage layout 3. `hexToBytes` TIDAK memvalidasi, jadi cek
+		// presisi di sini (fail-closed).
+		(() => {
+			if (!/^[0-9a-f]{16}$/.test(block.header.salt)) {
+				throw new Error(`${LABEL}: header.salt harus 16 hex huruf kecil`)
+			}
+			return hexToBytes(block.header.salt)
+		})(),
 	]
 
 	const coinbase: RlpInput[] = [
@@ -250,6 +259,10 @@ export const rlpListToBlock = (list: RlpInput): blockStruct => {
 		'header.hashingAlgorithm',
 		LABEL,
 	)
+	const salt = bytesToHex(item(headerItems, 8, 'header.salt'))
+	if (!/^[0-9a-f]{16}$/.test(salt)) {
+		throw new Error(`${LABEL}: header.salt harus 8 byte hex`)
+	}
 
 	// `coinbaseTransaction.extraData` opsional: saat absen, key-nya hilang
 	// (bukan bernilai `undefined`) supaya payload byte identik.
@@ -287,6 +300,7 @@ export const rlpListToBlock = (list: RlpInput): blockStruct => {
 		// aslinya.
 		hashingAlgorithm: (hashingAlgorithm || undefined) as string,
 		stateRoot: bytesToHex(item(headerItems, 7, 'header.stateRoot')),
+		salt,
 	}
 
 	return {

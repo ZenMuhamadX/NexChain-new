@@ -79,7 +79,7 @@ bun run bridge:start                     # MetaMask gateway (default :8545)
 ## Devnet facts
 
 - Network: devnet · Chain ID: 2010 (`NEX_CHAIN_ID`, fallback 2010)
-- Genesis hash: `00000fb55732e4b5d3149edc806d4be984ab316e11dbbb9fd9c699ba6a6f9aff` · Nonce: `323402`
+- Genesis hash: `000009bb2c6b3eff7ba2c3bf5988346b9542f9e1a63091d60b3c2f06ca9f27a6` · Nonce: `1044645`
 - Genesis timestamp: `2024-09-28T12:00:00Z` · Initial difficulty: 20 bits · Reward: 0 NXC (burned address `NxC000…0000`)
 - No premine; devnet funds are transferred through normal transactions after genesis (e.g. airdrops).
 

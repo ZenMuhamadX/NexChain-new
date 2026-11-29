@@ -47,13 +47,13 @@ nex-miner --address NxC...
 nex-miner --rpc http://192.168.1.10:8000/rpc --address NxC... --threads 6
 ```
 
-| flag           | default                                     | keterangan                                  |
-| -------------- | ------------------------------------------- | ------------------------------------------- |
+| flag           | default                                     | keterangan                                                 |
+| -------------- | ------------------------------------------- | ---------------------------------------------------------- |
 | `--address`    | wajib (prompt kalau TTY)                    | alamat penerima hadiah, `NxC` + 40 hex lowercase (43 char) |
-| `--rpc`        | `NEX_RPC_URL` → `http://localhost:8000/rpc` | endpoint JSON-RPC                           |
-| `--threads`    | jumlah CPU logis                            | turunkan kalau laptop kepanasan             |
-| `--user`       | `NEX_RPC_USER`                              | username Basic Auth                         |
-| `-h`, `--help` |                                             | bantuan                                     |
+| `--rpc`        | `NEX_RPC_URL` → `http://localhost:8000/rpc` | endpoint JSON-RPC                                          |
+| `--threads`    | jumlah CPU logis                            | turunkan kalau laptop kepanasan                            |
+| `--user`       | `NEX_RPC_USER`                              | username Basic Auth                                        |
+| `-h`, `--help` |                                             | bantuan                                                    |
 
 Password **tidak pernah lewat flag** (bocor ke process list dan riwayat shell).
 Pakai env `NEX_RPC_PASS`, atau biarkan miner menanyakan dengan input tersembunyi
@@ -86,12 +86,12 @@ Kalau miner dan node di mesin yang sama, tidak ada yang perlu diubah.
 
 ## Performa
 
-Preimage blok nyata 567 byte = 9 blok SHA-256. Miner menghitung blok penuh
+Preimage blok nyata (layout 3) = 205 + N byte; untuk `extraData` 12 byte itu
+217 byte (termasuk 8 byte salt per-job). Miner menghitung blok SHA-256 penuh
 sebelum sisa payload SEKALI per job (midstate lewat `sha2::compress256`), lalu
-tiap nonce hanya mengompres ekor: 2 blok untuk payload ini (sisa 55 byte + 7
-digit nonce + padding), 1 blok kalau sisa payload < 49 byte.
+tiap nonce hanya mengompres ekor: 1–2 blok tergantung sisa byte.
 
-Terukur di i5-8350U (4C/8T, tanpa SHA-NI), payload blok nyata 567 byte:
+Terukur di i5-8350U (4C/8T, tanpa SHA-NI) pada payload blok nyata:
 
 | jalur                    | throughput    |
 | ------------------------ | ------------- |

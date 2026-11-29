@@ -1,4 +1,4 @@
-# NexChain mining payload format (fork `pow-bytes`)
+# NexChain mining payload format (forks `pow-bytes` + `job-salt`, layout 3)
 
 This file is the single source of truth for the opaque `nex_getWork.payload`
 introduced by the `pow-bytes` fork. Both the TypeScript node and the Rust miner
@@ -21,29 +21,40 @@ All integers are little-endian. Hashes/addresses are raw bytes, not hex text.
 | offset | size | field             | encoding                                                                   |
 | -----: | ---: | ----------------- | -------------------------------------------------------------------------- |
 |      0 |    4 | magic             | `u32le = 0x4e584d31` (ASCII `"NXM1"` big-endian; wire bytes `31 4d 58 4e`) |
-|      4 |    2 | layoutVersion     | `u16le = 2`                                                                |
-|      6 |   32 | previousBlockHash | raw 32 bytes from 64-hex                                                   |
-|     38 |    8 | timestampMs       | `u64le`, full block timestamp                                              |
-|     46 |    1 | versionMajor      | `u8` from block `version`                                                  |
-|     47 |    1 | versionMinor      | `u8`                                                                       |
-|     48 |    1 | versionPatch      | `u8`                                                                       |
-|     49 |    1 | hashingAlgorithm  | `u8` enum: `1 = SHA256D`                                                   |
-|     50 |    4 | bits              | `u32le` compact difficulty                                                 |
-|     54 |   32 | stateRoot         | raw 32 bytes from 64-hex                                                   |
-|     86 |    4 | height            | `u32le`                                                                    |
-|     90 |   32 | merkleRoot        | raw 32 bytes; strip `TxC` prefix if present                                |
-|    122 |    4 | chainId           | `u32le`                                                                    |
-|    126 |    1 | status            | `u8` enum: `1 = confirmed`, `2 = pending`, `0 = other`                     |
-|    127 |    8 | blockReward       | `u64le` nexu amount                                                        |
-|    135 |   20 | minerId           | raw 20 bytes of `NxC` address                                              |
-|    155 |    8 | totalReward       | `u64le` nexu amount                                                        |
-|    163 |    8 | coinbaseAmount    | `u64le` nexu amount                                                        |
-|    171 |   20 | coinbaseReceiver  | raw 20 bytes of `NxC` address                                              |
-|    191 |    2 | extraDataLen      | `u16le` byte length of `coinbaseTransaction.extraData`                     |
-|    193 |    N | extraData         | raw bytes, optional `0x` prefix stripped                                   |
-|  193+N |    4 | nonce             | `u32le` slot; template value is `0`                                        |
+|      4 |    2 | layoutVersion     | `u16le = 3`                                                                |
+|      6 |    8 | salt              | raw 8 bytes from `header.salt` (16 lowercase hex chars)                    |
+|     14 |   32 | previousBlockHash | raw 32 bytes from 64-hex                                                   |
+|     46 |    8 | timestampMs       | `u64le`, full block timestamp                                              |
+|     54 |    1 | versionMajor      | `u8` from block `version`                                                  |
+|     55 |    1 | versionMinor      | `u8`                                                                       |
+|     56 |    1 | versionPatch      | `u8`                                                                       |
+|     57 |    1 | hashingAlgorithm  | `u8` enum: `1 = SHA256D`                                                   |
+|     58 |    4 | bits              | `u32le` compact difficulty                                                 |
+|     62 |   32 | stateRoot         | raw 32 bytes from 64-hex                                                   |
+|     94 |    4 | height            | `u32le`                                                                    |
+|     98 |   32 | merkleRoot        | raw 32 bytes; strip `TxC` prefix if present                                |
+|    130 |    4 | chainId           | `u32le`                                                                    |
+|    134 |    1 | status            | `u8` enum: `1 = confirmed`, `2 = pending`, `0 = other`                     |
+|    135 |    8 | blockReward       | `u64le` nexu amount                                                        |
+|    143 |   20 | minerId           | raw 20 bytes of `NxC` address                                              |
+|    163 |    8 | totalReward       | `u64le` nexu amount                                                        |
+|    171 |    8 | coinbaseAmount    | `u64le` nexu amount                                                        |
+|    179 |   20 | coinbaseReceiver  | raw 20 bytes of `NxC` address                                              |
+|    199 |    2 | extraDataLen      | `u16le` byte length of `coinbaseTransaction.extraData`                     |
+|    201 |    N | extraData         | raw bytes, optional `0x` prefix stripped                                   |
+|  201+N |    4 | nonce             | `u32le` slot; template value is `0`                                        |
 
-Base length before `extraData` is 193 bytes. Total length is `197 + N`.
+Base length before `extraData` is 201 bytes. Total length is `205 + N`.
+
+## Per-job salt
+
+The 8 salt bytes are minted when a **new** job is built
+(`createBlockTemplate`), so every distinct `(tip, minerAddress)` job gets its
+own puzzle. A cached job keeps its salt until the tip moves or the job expires;
+two miners with different reward addresses never share a preimage. The salt is
+carried in `header.salt`, committed by the block hash, and transmitted in the
+P2P block codec — a peer cannot change it without invalidating the PoW. Genesis
+uses a fixed all-zero salt so it stays deterministic.
 
 ## Mining rule
 
@@ -114,7 +125,8 @@ never affect mining or `nex_submitWork`.
 
 - block `hashingAlgorithm` becomes `SHA256D`
 - block `version` becomes `0.2.0`
-- P2P wire version becomes `3`
-- genesis nonce/hash re-solved to `323402` /
-  `00000fb55732e4b5d3149edc806d4be984ab316e11dbbb9fd9c699ba6a6f9aff`
+- P2P wire version becomes `4`
+- payload layout version `3` adds an 8-byte per-job salt at offset 6
+- genesis nonce/hash re-solved to `1044645` /
+  `000009bb2c6b3eff7ba2c3bf5988346b9542f9e1a63091d60b3c2f06ca9f27a6`
 - existing `data/` directories are incompatible and must be reset

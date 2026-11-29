@@ -54,6 +54,11 @@ const { MAX_WORK_WAITERS, resetWorkWaiters, waitForWorkChange } =
 const { getMiningStats, resetMiningStats } =
 	await import('src/core/consensus/miningStats')
 const { publishTip } = await import('src/core/events/nodeEvents')
+const { readPayloadSalt } = await import('src/core/block/miningPayload')
+const { getJob } = await import('src/core/consensus/jobStore')
+const { verifyBlockHash } =
+	await import('src/core/consensus/verify/module/verifyBlockHash')
+const { Block } = await import('src/core/block/blockModel')
 
 await rocksState.open()
 await rocksHistory.open()
@@ -99,6 +104,58 @@ ok(
 	'payload adalah hex genap & non-kosong',
 	/^[0-9a-f]+$/.test(normal.payload) && normal.payload.length % 2 === 0,
 )
+
+// ---------------------------------------------------------------------------
+// 1b. Salt per-job — miner berbeda wajib dapat puzzle berbeda
+// ---------------------------------------------------------------------------
+console.log('\nGROUP 1b — salt unik per job/miner:')
+
+const other = await getWork({ minerAddress: OTHER })
+ok(
+	'miner lain mendapat job & payload berbeda',
+	other.status === true &&
+		other.jobId !== normal.jobId &&
+		other.payload !== normal.payload,
+	other.status ? other.jobId : other.error,
+)
+if (other.status) {
+	const saltA = readPayloadSalt(Buffer.from(normal.payload, 'hex'))
+	const saltB = readPayloadSalt(Buffer.from(other.payload, 'hex'))
+	ok(
+		'salt 16 hex & berbeda antar miner',
+		/^[0-9a-f]{16}$/.test(saltA) && saltA !== saltB,
+		`${saltA} / ${saltB}`,
+	)
+	const jobA = getJob(normal.jobId)
+	ok(
+		'salt payload sama dengan header.salt job',
+		jobA !== undefined && jobA.block.block.header.salt === saltA,
+	)
+}
+
+const cachedAgain = await getWork({ minerAddress: MINER })
+ok(
+	'job di-cache memakai payload/salt yang sama',
+	cachedAgain.status === true && cachedAgain.payload === normal.payload,
+	cachedAgain.status ? cachedAgain.jobId : cachedAgain.error,
+)
+
+// Salt ikut preimage: menggantinya pada blok tersimpan harus membatalkan hash.
+{
+	const genesis = getGenesisBlock()
+	const swapped = new Block({
+		...genesis.block,
+		header: { ...genesis.block.header, salt: '11'.repeat(8) },
+	})
+	let rejected = false
+	try {
+		verifyBlockHash(swapped)
+	} catch {
+		rejected = true
+	}
+	ok('salt yang diubah membuat hash blok invalid', rejected)
+	ok('salt asli tetap terverifikasi', verifyBlockHash(genesis) === true)
+}
 
 // ---------------------------------------------------------------------------
 // 2. Long-poll ditahan lalu dibangunkan publishTip

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { TxInterface } from 'src/types/transaction'
 import { Block } from 'src/core/block/blockModel'
 import { getCurrentBlock } from './query/onChain/block/getCurrentBlock'
@@ -192,6 +193,10 @@ export const createBlockTemplate = async (
 			// Diisi hasil simulasi di bawah — placeholder tidak pernah keluar
 			// dari fungsi ini, jadi tidak bisa masuk preimage PoW yang dikirim.
 			stateRoot: EMPTY_STATE_ROOT,
+			// Salt unik per template/job. Job yang di-cache memakai template
+			// yang sama, jadi salt ikut dipakai ulang sampai tip bergerak/TTL;
+			// miner dengan alamat berbeda selalu dapat salt berbeda.
+			salt: randomBytes(8).toString('hex'),
 		},
 		height,
 		// `size` = Σ byte wire transaksi PENGGUNA (`encodeTxPayload`) — satuan

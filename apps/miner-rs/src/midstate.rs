@@ -23,11 +23,12 @@ const IV: [u32; 8] = [
 
 /// Magic `NXM1` sebagai u32 little-endian (byte di wire: `31 4d 58 4e`).
 const MAGIC: u32 = 0x4e58_4d31;
-const LAYOUT_VERSION: u16 = 2;
+const LAYOUT_VERSION: u16 = 3;
 const NONCE_LEN: usize = 4;
-/// Byte sebelum `extraData` (termasuk `extraDataLen`).
-const FIXED_BEFORE_EXTRA: usize = 193;
-/// Panjang minimum: 193 + 0 extraData + 4 nonce.
+/// Byte sebelum `extraData` (termasuk `extraDataLen`). Layout 3 memuat
+/// 8 byte salt di offset 6, jadi semua offset setelahnya bergeser +8.
+const FIXED_BEFORE_EXTRA: usize = 201;
+/// Panjang minimum: 201 + 0 extraData + 4 nonce.
 const MIN_PAYLOAD_LEN: usize = FIXED_BEFORE_EXTRA + NONCE_LEN;
 
 /// Nonce adalah uint32: `0..=u32::MAX`. Batas atas eksklusif untuk cursor;
@@ -71,7 +72,7 @@ impl PowHasher {
 
         // `extraDataLen` harus konsisten dengan panjang total. Ini sekaligus
         // membuktikan 4 byte terakhir adalah slot nonce, bukan bagian data.
-        let extra_len = u16::from_le_bytes([payload[191], payload[192]]) as usize;
+        let extra_len = u16::from_le_bytes([payload[199], payload[200]]) as usize;
         let expected = FIXED_BEFORE_EXTRA + extra_len + NONCE_LEN;
         if payload.len() != expected {
             return Err(format!(
@@ -182,56 +183,56 @@ fn hex_to_bytes(hex: &str) -> Option<Vec<u8>> {
 
 // Payload kanonik per `docs/POW_PAYLOAD_FORMAT.md`; hash dihasilkan dari
 // `node:crypto` dengan skrip standalone (layout spesifikasi, bukan kode lane TS).
-const PAYLOAD_MINIMAL: &str = "314d584e020000000f7117e28ab1237b19406c6ad9dc120f3597c25436409d1c6f227e4e0b0917758e73a1010000000200010000101ee3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85501000000e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8551a00000001807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa807c814a00000000807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000000000000";
-const PAYLOAD_EXTRA_12: &str = "314d584e020000000f7117e28ab1237b19406c6ad9dc120f3597c25436409d1c6f227e4e0b0917758e73a1010000000200010000101ee3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85501000000e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8551a00000001807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa807c814a00000000807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0c00426c6f636b2072657761726400000000";
-const PAYLOAD_EXTRA_51: &str = "314d584e020000000f7117e28ab1237b19406c6ad9dc120f3597c25436409d1c6f227e4e0b0917758e73a1010000000200010000101ee3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85501000000e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8551a00000001807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa807c814a00000000807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3300ababababababababababababababababababababababababababababababababababababababababababababababababababab00000000";
+const PAYLOAD_MINIMAL: &str = "314d584e0300010203040506070800000f7117e28ab1237b19406c6ad9dc120f3597c25436409d1c6f227e4e0b0917758e73a1010000000200010000101ee3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85501000000e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8551a00000001807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa807c814a00000000807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000000000000";
+const PAYLOAD_EXTRA_12: &str = "314d584e0300010203040506070800000f7117e28ab1237b19406c6ad9dc120f3597c25436409d1c6f227e4e0b0917758e73a1010000000200010000101ee3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85501000000e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8551a00000001807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa807c814a00000000807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0c00426c6f636b2072657761726400000000";
+const PAYLOAD_EXTRA_51: &str = "314d584e0300010203040506070800000f7117e28ab1237b19406c6ad9dc120f3597c25436409d1c6f227e4e0b0917758e73a1010000000200010000101ee3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85501000000e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8551a00000001807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa807c814a00000000807c814a00000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3300ababababababababababababababababababababababababababababababababababababababababababababababababababab00000000";
 
 /// `(payload_hex, nonce, sha256d_hex)`.
 pub const PARITY_VECTORS: &[(&str, u32, &str)] = &[
     (
         PAYLOAD_MINIMAL,
         0,
-        "cf2939052c7dc28602be15f9071b28d9d42a18d770be70e26e1410734d8d47ef",
+        "cb77645724ec86fc3e35c58ca0dcb1185b8e54a38cb0bacebeb1bc245afe1df8",
     ),
     (
         PAYLOAD_MINIMAL,
         1,
-        "f491235c680121c970ef35d1e98aee783ad936aadd7857199becd2881c3ca738",
+        "41eb49f8819dc1fe18dfbb36fb43c45b7c24d74e8b2e4445fd16a3ed6a5653c8",
     ),
     (
         PAYLOAD_MINIMAL,
         0xffff_ffff,
-        "4297e58fb8f3f9ab85b27926dcf377139a03cf6acd72d2aba666a22f31f7f8a1",
+        "ce9bc968be76866f40daeaebf15141e74bacb7cbd551dcaecb6d5695dc8614b1",
     ),
     (
         PAYLOAD_EXTRA_12,
         0,
-        "e2bd4135ca541f31f2b6f8a754c67374815ac1210f8f6aa131453fc2ce4b3a5a",
+        "663ee5f81223b727cc5f29e1c43c9fe5748e70595e1ec05485aec2a1beecb38f",
     ),
     (
         PAYLOAD_EXTRA_12,
         1,
-        "6a662aca389252d01f7f0c22a819e3cc1c99b1d50f9219474b4b52a6c81cad04",
+        "520bba03de57bb8f3480fc55de4bd788169bf0283044a512d8433a237b4f107f",
     ),
     (
         PAYLOAD_EXTRA_12,
         0xffff_ffff,
-        "78746193b0ca9cd66307819862b649eefecb2132346cd1de191e992c4adcc158",
+        "a39f3c17a01d09e4fce49f0f364b60295576ee9c1f093e2f95665c278d65562f",
     ),
     (
         PAYLOAD_EXTRA_51,
         0,
-        "1145bbdf35b9bb098d6f4367acd5fbd243c821f55addac562449b4a5d3ef2971",
+        "026ee7b3b4c42fe6933972f2e05952fe18ae5e83a7f85e860dc59d316c8374b3",
     ),
     (
         PAYLOAD_EXTRA_51,
         1,
-        "0a2b7191f18d346b615532ba09df231b44acdaa72c9140f8efc62f960b0a6e3e",
+        "90f23b30588809bd736c3d386e7d9b2131bf983bf471d8ba850a074406bc593c",
     ),
     (
         PAYLOAD_EXTRA_51,
         0xffff_ffff,
-        "c80fb20859d8a5a4995067458d7f0fe932e7f3f52ed517803bcee0648e7a61e5",
+        "0528791c880b558bda19142eae64b2be9857a93a60b84b995de4449d530fdfa7",
     ),
 ];
 
@@ -370,7 +371,7 @@ mod tests {
         assert!(PowHasher::new(&bad_layout).is_err());
 
         let mut bad_length = valid.clone();
-        bad_length[191] = 1; // extraDataLen 1, tapi tidak ada byte tambahan
+        bad_length[199] = 1; // extraDataLen 1, tapi tidak ada byte tambahan
         assert!(PowHasher::new(&bad_length).is_err());
 
         assert!(PowHasher::new(&valid).is_ok());
@@ -379,7 +380,7 @@ mod tests {
     #[test]
     #[ignore = "benchmark: cargo test --release -- --ignored --nocapture"]
     fn throughput() {
-        // Payload blok nyata: 209 byte (extraData 12 byte), prefix 205 byte.
+        // Payload blok nyata: 217 byte (extraData 12 byte), prefix 213 byte.
         let payload = payload_bytes(PARITY_VECTORS[3].0);
         let mut hasher = PowHasher::new(&payload).unwrap();
         for n in 0..100_000u32 {

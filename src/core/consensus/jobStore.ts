@@ -92,9 +92,9 @@ export const jobContentFor = (
  * Rationale (audit P1b #1):
  *   (a) ID diturunkan dari materi yang bisa diverifikasi ulang (konten
  *       template) — bukan angka yang dipilih sendiri sembarangan;
- *   (b) salt acak 16 byte menjamin KEUNIKAN: dua `getWork` dengan template
- *       identik (mis. miner berbeda di detik yang sama) tetap mendapat ID
- *       berbeda sehingga tidak berebut satu slot Map;
+ *   (b) salt acak 16 byte di SINI (bukan 8-byte `header.salt` yang masuk
+ *       preimage PoW) menjamin KEUNIKAN ID: dua `getWork` dengan template
+ *       identik tetap mendapat ID berbeda sehingga tidak berebut satu slot Map;
  *   (c) secara eksplisit BUKAN `Math.random` dan BUKAN UUID: `Math.random`
  *       punya seeding lemah dan kolisi 32-bit, dan UUID v4 juga berbasis
  *       `Math.random` di banyak runtime — keduanya tidak layak sebagai

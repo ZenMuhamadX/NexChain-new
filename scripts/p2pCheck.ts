@@ -1274,6 +1274,23 @@ await run('round-trip genesis: preimage hash identik', () => {
 	)
 })
 
+await run('round-trip genesis: salt ikut utuh & presisi', () => {
+	const decoded = new Block(decodeBlock(encodeBlock(genesisBlock.block)))
+	assert(
+		decoded.block.header.salt === genesisBlock.block.header.salt &&
+			/^[0-9a-f]{16}$/.test(decoded.block.header.salt),
+		`salt berubah: ${decoded.block.header.salt} != ${genesisBlock.block.header.salt}`,
+	)
+})
+
+await run('salt bukan 16 hex ditolak codec', () => {
+	const bad = new Block({
+		...genesisBlock.block,
+		header: { ...genesisBlock.block.header, salt: 'zz'.repeat(8) },
+	})
+	assertThrows(() => encodeBlock(bad.block), 'salt invalid harus ditolak')
+})
+
 await run('round-trip genesis: field di luar preimage ikut utuh', () => {
 	const decoded = decodeBlock(encodeBlock(genesisBlock.block))
 	assert(

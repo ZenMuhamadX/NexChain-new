@@ -27,7 +27,7 @@ mengikuti kebijakan RPC.
 | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `config.ts`                  | Baca `NEX_P2P_*` dari env. Default aman (mati, loopback).                                            |
 | `types.ts`                   | **Kontrak** lintas modul (tipe + antarmuka). Semua modul hanya bicara lewat sini.                    |
-| `protocol/messages.ts`       | Skema pesan v0.2 (wire 1) + `parseMessage` (fail-closed).                                            |
+| `protocol/messages.ts`       | Skema pesan v0.5 (wire 4) + `parseMessage` (fail-closed).                                            |
 | `protocol/handshake.ts`      | Aturan `version`/`verack` (murni, bisa diuji tanpa socket).                                          |
 | `transport/framing.ts`       | Framing TCP: length-prefix 4 byte BE + JSON UTF-8.                                                   |
 | `transport/connection.ts`    | Satu `PeerConnection` di atas socket Bun.                                                            |
@@ -45,7 +45,7 @@ di sisi core) supaya `nex_getWork` dapat membacanya tanpa mengimpor `src/p2p/`.
 Snapshot peer disimpan serupa di `src/core/events/peerState.ts` supaya
 `nex_getPeerInfo` bisa membacanya tanpa mengimpor `src/p2p/`.
 
-## Protokol v0.2 (wire 1)
+## Protokol v0.5 (wire 4)
 
 Framing: `[uint32 BE length][JSON UTF-8]`.
 
@@ -61,7 +61,9 @@ mentah — nama field tidak lagi diulang di setiap pesan:
 | `tx`    | `base64(0x02 ‖ rlp(signed))` — `encodeTx` |
 
 Skema blok ada di `src/core/encoding/rlp/blockCodec.ts`, transaksi di
-`txCodec.ts`; pembungkus base64 di `src/core/encoding/hex/{block,tx}/`.
+`txCodec.ts`; pembungkus base64 di `src/core/encoding/hex/{block,tx}/`. Header
+blok membawa `salt` (8 byte hex) sejak fork `job-salt` — wajib untuk menyusun
+ulang preimage PoW layout 3.
 `decodeBlock` menolak payload rusak keras (base64/RLP/skema), dan
 `syncManager` memperlakukannya sebagai pelanggaran wire → ban.
 
@@ -77,15 +79,18 @@ mematikan pengiriman blok.
 **Setiap kenaikan versi sejauh ini tidak kompatibel** — v1 → v2 (wire RLP),
 v2 → v3 (C1: verifikasi `size`/jumlah tx), v3 → **v0.1** (rilis fork "State
 Commitment": alamat jadi 20 byte tanpa tag, `NxS` hilang, jadi `sighash`/
-`txHash` dan payload berubah total), dan v0.1 → **v0.2** (derivasi alamat native
-disamakan dengan `keccak(uncompressed pubkey)` ala MetaMask; chain direset).
-`handshake.ts` menolak versi protokol yang berbeda secara FATAL, tanpa menawar
-turun-versi: semua node (termasuk peer di `NEX_P2P_PEERS`) harus naik serentak.
-`P2P_PROTOCOL_VERSION` didefinisikan di satu tempat (`protocol/messages.ts`) dan
-bernilai **`1`** — wire hanya menerima bilangan bulat aman, jadi "0.2" tidak
-bisa dikirim; angka `1` mewakili rilis 0.2. Nomor ini menandai aturan konsensus
-yang berubah, supaya node lama dan baru saling menolak di handshake, bukan
-saling membanned di tengah sync.
+`txHash` dan payload berubah total), v0.1 → **v0.2** (derivasi alamat native
+disamakan dengan `keccak(uncompressed pubkey)` ala MetaMask; chain direset),
+v0.2 → **v0.3** (fork `bits`: `difficulty` compact uint32), v0.3 → **v0.4**
+(fork `pow-bytes`: preimage buffer byte `NXM1` + SHA256d, wire `3`), dan
+v0.4 → **v0.5** (fork `job-salt`: salt 8 byte per-job di preimage dan codec
+blok, wire `4`). `handshake.ts` menolak versi protokol yang berbeda secara
+FATAL, tanpa menawar turun-versi: semua node (termasuk peer di
+`NEX_P2P_PEERS`) harus naik serentak. `P2P_PROTOCOL_VERSION` didefinisikan di
+satu tempat (`protocol/messages.ts`) dan bernilai **`4`** — wire hanya menerima
+bilangan bulat aman, jadi "0.5" tidak bisa dikirim; angka `4` mewakili rilis
+0.5. Nomor ini menandai aturan konsensus yang berubah, supaya node lama dan
+baru saling menolak di handshake, bukan saling membanned di tengah sync.
 
 Alur sinkronisasi: peer menyambung → tukar `version`/`verack` (chain id +
 genesis harus sama) → node yang tertinggal mengirim `getblocks` (locator dari

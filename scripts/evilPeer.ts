@@ -291,6 +291,7 @@ const buildForkBlock = (): Block => {
 			version: GENESIS_VERSION,
 			hashingAlgorithm: GENESIS_HASHING_ALGORITHM,
 			stateRoot: EMPTY_STATE_ROOT,
+			salt: '0'.repeat(16),
 		},
 		height: 1,
 		size: 1,

@@ -26,10 +26,13 @@ import { addressToBytes } from 'src/core/encoding/rlp/codecScalars'
 export const POW_PAYLOAD_MAGIC = 0x4e584d31
 
 /** Versi layout buffer (bukan versi blok / protokol P2P). */
-export const POW_PAYLOAD_LAYOUT_VERSION = 2
+export const POW_PAYLOAD_LAYOUT_VERSION = 3
 
 /** Panjang bagian tetap sebelum `extraData` (lihat tabel di docs). */
-export const POW_PAYLOAD_FIXED_BYTES = 193
+export const POW_PAYLOAD_FIXED_BYTES = 201
+
+/** Salt per-job: 8 byte di offset 6, langsung setelah layoutVersion. */
+export const POW_PAYLOAD_SALT_BYTES = 8
 
 /** Slot nonce 4 byte di akhir buffer. */
 export const POW_PAYLOAD_NONCE_BYTES = 4
@@ -42,6 +45,7 @@ const STATUS_PENDING = 2
 const STATUS_OTHER = 0
 
 const HEX64 = /^[0-9a-f]{64}$/
+const HEX16 = /^[0-9a-f]{16}$/
 const HEX_EVEN = /^(?:[0-9a-f]{2})*$/
 const MERKLE_PREFIX = 'TxC'
 
@@ -65,6 +69,14 @@ const hexToBytesUnchecked = (hex: string): Uint8Array => {
 	return out
 }
 
+/** `header.salt` = 8 byte (16 hex huruf kecil), wajib & presisi. */
+const saltToBytes = (value: unknown): Uint8Array => {
+	if (typeof value !== 'string' || !HEX16.test(value)) {
+		throw new Error('miningPayload: header.salt harus 16 hex huruf kecil')
+	}
+	return hexToBytesUnchecked(value)
+}
+
 /** `merkleRoot` boleh 64-hex atau `TxC` + 64-hex (blok satu transaksi). */
 const merkleToBytes = (value: unknown): Uint8Array => {
 	if (typeof value !== 'string') {
@@ -73,7 +85,9 @@ const merkleToBytes = (value: unknown): Uint8Array => {
 	let hex: string = value
 	if (hex.startsWith(MERKLE_PREFIX)) hex = hex.slice(MERKLE_PREFIX.length)
 	if (!HEX64.test(hex)) {
-		throw new Error('miningPayload: merkleRoot harus 64 hex (atau TxC + 64 hex)')
+		throw new Error(
+			'miningPayload: merkleRoot harus 64 hex (atau TxC + 64 hex)',
+		)
 	}
 	return hexToBytesUnchecked(hex)
 }
@@ -106,11 +120,7 @@ const assertUint = (value: unknown, field: string, max: number): number => {
 }
 
 const assertU64 = (value: unknown, field: string): number => {
-	if (
-		typeof value !== 'number' ||
-		!Number.isSafeInteger(value) ||
-		value < 0
-	) {
+	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
 		throw new Error(`miningPayload: ${field} harus bilangan bulat aman >= 0`)
 	}
 	return value
@@ -123,7 +133,9 @@ const parseVersion = (value: unknown): [number, number, number] => {
 	}
 	const parts = value.split('.')
 	if (parts.length !== 3) {
-		throw new Error(`miningPayload: header.version harus MAJOR.MINOR.PATCH: ${value}`)
+		throw new Error(
+			`miningPayload: header.version harus MAJOR.MINOR.PATCH: ${value}`,
+		)
 	}
 	const nums = parts.map((part: string): number => {
 		if (!/^\d+$/.test(part)) {
@@ -168,6 +180,9 @@ export const buildMiningPayload = (block: Block): Uint8Array => {
 	const data = block.block
 	const header = data.header
 
+	// Salt ikut preimage: blok lama (tanpa field ini) ditolak di sini, bukan
+	// di-hash sebagai `undefined`.
+	const salt = saltToBytes(header.salt)
 	const previousBlockHash = hashToBytes(
 		header.previousBlockHash,
 		'header.previousBlockHash',
@@ -204,24 +219,25 @@ export const buildMiningPayload = (block: Block): Uint8Array => {
 	const view = new DataView(out.buffer)
 	view.setUint32(0, POW_PAYLOAD_MAGIC, true)
 	view.setUint16(4, POW_PAYLOAD_LAYOUT_VERSION, true)
-	out.set(previousBlockHash, 6)
-	view.setBigUint64(38, BigInt(timestamp), true)
-	out[46] = versionMajor
-	out[47] = versionMinor
-	out[48] = versionPatch
-	out[49] = algorithm
-	view.setUint32(50, bits, true)
-	out.set(stateRoot, 54)
-	view.setUint32(86, height, true)
-	out.set(merkleRoot, 90)
-	view.setUint32(122, chainId, true)
-	out[126] = status
-	view.setBigUint64(127, BigInt(blockReward), true)
-	out.set(minerId, 135)
-	view.setBigUint64(155, BigInt(totalReward), true)
-	view.setBigUint64(163, BigInt(coinbaseAmount), true)
-	out.set(coinbaseReceiver, 171)
-	view.setUint16(191, extraData.length, true)
+	out.set(salt, 6)
+	out.set(previousBlockHash, 14)
+	view.setBigUint64(46, BigInt(timestamp), true)
+	out[54] = versionMajor
+	out[55] = versionMinor
+	out[56] = versionPatch
+	out[57] = algorithm
+	view.setUint32(58, bits, true)
+	out.set(stateRoot, 62)
+	view.setUint32(94, height, true)
+	out.set(merkleRoot, 98)
+	view.setUint32(130, chainId, true)
+	out[134] = status
+	view.setBigUint64(135, BigInt(blockReward), true)
+	out.set(minerId, 143)
+	view.setBigUint64(163, BigInt(totalReward), true)
+	view.setBigUint64(171, BigInt(coinbaseAmount), true)
+	out.set(coinbaseReceiver, 179)
+	view.setUint16(199, extraData.length, true)
 	out.set(extraData, POW_PAYLOAD_FIXED_BYTES)
 	// Slot nonce (4 byte terakhir) tetap 0 — ditambal hasher.
 	return out
@@ -246,7 +262,7 @@ export const assertMiningPayloadBytes = (bytes: Uint8Array): void => {
 			`layoutVersion payload ${view.getUint16(4, true)} != ${POW_PAYLOAD_LAYOUT_VERSION}`,
 		)
 	}
-	const extraDataLen = view.getUint16(191, true)
+	const extraDataLen = view.getUint16(199, true)
 	if (bytes.length !== miningPayloadLength(extraDataLen)) {
 		fail(
 			`panjang payload ${bytes.length} tidak cocok dengan extraDataLen ${extraDataLen}`,
@@ -264,7 +280,17 @@ export const readPayloadBits = (bytes: Uint8Array): number => {
 		bytes.buffer,
 		bytes.byteOffset,
 		bytes.byteLength,
-	).getUint32(50, true)
+	).getUint32(58, true)
+}
+
+/** Baca salt (16 hex huruf kecil) dari payload — dipakai gate regresi. */
+export const readPayloadSalt = (bytes: Uint8Array): string => {
+	assertMiningPayloadBytes(bytes)
+	let out = ''
+	for (let i = 6; i < 6 + POW_PAYLOAD_SALT_BYTES; i++) {
+		out += bytes[i].toString(16).padStart(2, '0')
+	}
+	return out
 }
 
 /** Baca slot nonce (4 byte terakhir, little-endian). */

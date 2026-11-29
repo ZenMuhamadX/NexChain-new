@@ -45,11 +45,15 @@ import { isTxHash } from 'src/core/encoding/rlp/txHash'
  * `version` 0.2.0, `hashingAlgorithm` `SHA256D`. Semua hash blok berubah,
  * genesis di-re-solve. Nilai wire `3`.
  *
+ * v0.5: fork `job-salt` — 8 byte salt per-job masuk preimage (layout 3), blok
+ * membawa `header.salt` di codec RLP. Semua hash blok berubah, genesis
+ * di-re-solve lagi. Nilai wire `4`.
+ *
  * Node lama dan node baru saling menolak di handshake (fatal → ban, jalur yang
  * sama seperti bump sebelumnya). Semua node dan semua `NEX_P2P_PEERS` harus
  * naik bersamaan.
  */
-export const P2P_PROTOCOL_VERSION = 3
+export const P2P_PROTOCOL_VERSION = 4
 
 /** Batas jumlah hash dalam satu `inv` / item dalam satu `getdata`. */
 export const MAX_INV_BATCH = 256

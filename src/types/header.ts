@@ -13,4 +13,11 @@ export interface header {
 	 * membuktikan state-nya tidak diubah tangan dengan replay.
 	 */
 	stateRoot: string
+	/**
+	 * Salt PoW per-job: 8 byte acak (16 hex huruf kecil), ikut preimage
+	 * (`buildMiningPayload`) sehingga miner berbeda mengerjakan puzzle beda.
+	 * Genesis memakai salt konstan; blok produksi mendapat salt baru dari
+	 * `createBlockTemplate`. Bukan rahasia — wajib ikut blok & codec wire.
+	 */
+	salt: string
 }

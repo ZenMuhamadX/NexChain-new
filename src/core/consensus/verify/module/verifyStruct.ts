@@ -66,6 +66,11 @@ const blockStructSchema = Joi.object({
 		// Komitmen state (v0.1). Wajib: blok tanpa field ini berarti dibuat
 		// sebelum fork, dan harus ditolak — bukan dianggap root kosong.
 		stateRoot: Joi.string().required(),
+		// Salt PoW layout 3: 8 byte acak per job. Wajib & presisi — blok
+		// tanpa salt adalah blok pra-fork dan tidak boleh diterima.
+		salt: Joi.string()
+			.pattern(/^[0-9a-f]{16}$/)
+			.required(),
 	}).required(),
 	height: Joi.number().required(),
 	chainId: Joi.number().required(),

@@ -21,6 +21,7 @@ export class Block {
 				difficulty: blockData.header.difficulty,
 				hashingAlgorithm: blockData.header.hashingAlgorithm,
 				stateRoot: blockData.header.stateRoot,
+				salt: blockData.header.salt,
 			},
 			height: blockData.height,
 			size: blockData.size,
